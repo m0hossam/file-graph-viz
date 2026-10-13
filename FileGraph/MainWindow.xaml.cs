@@ -533,7 +533,6 @@ public partial class MainWindow : Window
         try
         {
             Clipboard.SetText(path);
-            StatusText.Text = "Path copied to clipboard";
         }
         catch (Exception exception) when (exception is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
         {
