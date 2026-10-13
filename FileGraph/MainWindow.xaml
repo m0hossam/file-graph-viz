@@ -157,10 +157,25 @@
         </Grid>
 
         <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E0E5ED" BorderThickness="0,1,0,0" Padding="18,0">
-            <TextBlock Text="Drag empty space to pan   ·   Mouse wheel to zoom   ·   Expand folders to explore   ·   Filter by file type"
-                       FontSize="10.5"
-                       Foreground="#7A8698"
-                       VerticalAlignment="Center" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                   Text="Drag empty space to pan   ·   Mouse wheel to zoom   ·   Expand folders to explore   ·   Filter by file type"
+                   FontSize="10.5"
+                   Foreground="#7A8698"
+                   VerticalAlignment="Center" />
+
+                <TextBlock Grid.Column="1"
+                   Text="Made by Mohamed Hossam"
+                   FontSize="10.5"
+                   Foreground="#7A8698"
+                   VerticalAlignment="Center"
+                   HorizontalAlignment="Right" />
+            </Grid>
         </Border>
     </Grid>
 </Window>
