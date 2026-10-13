@@ -58,6 +58,29 @@ public partial class MainWindow : Window
         [".jpg"] = "Images",
         [".jpeg"] = "Images"
     };
+    private readonly Dictionary<string, string> _extensionToIcon = new()
+    {
+        [".xlsx"] = "xlsx.png",
+        [".xls"] = "xlsx.png",
+        [".xlsm"] = "xlsx.png",
+
+        [".docx"] = "docx.png",
+        [".doc"] = "docx.png",
+
+        //[".pptx"] = "pptx.png",
+        //[".ppt"] = "pptx.png",
+
+        [".pdf"] = "pdf.png",
+
+        [".rvt"] = "rvt.png",
+        [".rfa"] = "rfa.png",
+
+        [".dwg"] = "dwg.png",
+
+        //[".png"] = "image.png",
+        //[".jpg"] = "image.png",
+        //[".jpeg"] = "image.png"
+    };
 
     public MainWindow()
     {
@@ -488,19 +511,12 @@ public partial class MainWindow : Window
             return GetIcon("folder.png");
         }
 
-        var iconFile = node.Extension switch
+        if (_extensionToIcon.ContainsKey(node.Extension))
         {
-            ".rvt" => "rvt.png",
-            ".rfa" => "rfa.png",
-            ".pdf" => "pdf.png",
-            ".xlsx" or ".xls" or ".xlsm" or ".xlsb" => "xlsx.png",
-            ".docx" or ".doc" or ".docm" or ".rtf" => "docx.png",
-            ".dwg" or ".dxf" => "dwg.png",
-            ".ifc" => "ifc.png",
-            _ => "file.png"
-        };
+            return GetIcon(_extensionToIcon[node.Extension]);
+        }
 
-        return GetIcon(iconFile);
+        return GetIcon("file.png");
     }
 
     private ImageSource GetIcon(string iconFile)
