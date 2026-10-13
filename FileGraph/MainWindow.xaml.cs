@@ -1,0 +1,660 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using WindowsAPICodePack.Dialogs;
+
+namespace FileGraph;
+
+public partial class MainWindow : Window
+{
+    private const double NodeWidth = 236;
+    private const double NodeHeaderHeight = 44;
+    private const double HorizontalStep = 330;
+    private const double LeafSpacing = 124;
+    private const double GraphMargin = 44;
+    private const double MinimumZoom = 0.08;
+    private const double MaximumZoom = 3.0;
+
+    private bool _isUiInitialized;
+    private readonly MatrixTransform _graphTransform = new(Matrix.Identity);
+    private readonly Dictionary<string, ImageSource> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+    private FileNode? _root;
+    private CancellationTokenSource? _scanCancellation;
+    private int _scanGeneration;
+    private string _activeFilter = "*";
+    private bool _isPanning;
+    private Point _panStart;
+    private double _panStartOffsetX;
+    private double _panStartOffsetY;
+    private HashSet<FileNode> _includedNodes = [];
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        GraphCanvas.RenderTransform = _graphTransform;
+        _isUiInitialized = true;
+    }
+
+    private async void SelectFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new CommonOpenFileDialog
+        {
+            IsFolderPicker = true,
+            Title = "Select the starting directory"
+        };
+
+        if (dialog.ShowDialog() != CommonFileDialogResult.Ok || string.IsNullOrWhiteSpace(dialog.FileName))
+        {
+            return;
+        }
+
+        await LoadDirectoryAsync(dialog.FileName);
+    }
+
+    private async Task LoadDirectoryAsync(string path)
+    {
+        _scanCancellation?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _scanCancellation = cancellation;
+        var generation = ++_scanGeneration;
+
+        _root = null;
+        PathText.Text = path;
+        StatusText.Text = "Scanning directory...";
+        EmptyStatePanel.Visibility = Visibility.Visible;
+        RenderGraph();
+
+        var progress = new Progress<ScanProgress>(update =>
+        {
+            if (generation == _scanGeneration)
+            {
+                StatusText.Text = $"Scanning... {update.EntryCount:N0} entries checked, {update.ErrorCount:N0} access errors";
+            }
+        });
+
+        try
+        {
+            var result = await Task.Run(() => DirectoryScanner.Scan(path, progress, cancellation.Token), cancellation.Token);
+            if (generation != _scanGeneration)
+            {
+                return;
+            }
+
+            _root = result.Root;
+            _root.IsExpanded = true;
+            ApplyFilterAndRender();
+            StatusText.Text = result.ErrorCount == 0
+                ? $"{result.EntryCount:N0} entries scanned"
+                : $"{result.EntryCount:N0} entries scanned · {result.ErrorCount:N0} access or I/O errors";
+            FitToView();
+        }
+        catch (OperationCanceledException)
+        {
+            if (generation == _scanGeneration)
+            {
+                StatusText.Text = "Scan cancelled";
+            }
+        }
+        catch (Exception exception)
+        {
+            if (generation == _scanGeneration)
+            {
+                _root = null;
+                RenderGraph();
+                StatusText.Text = "Could not scan this directory";
+                MessageBox.Show(this, exception.Message, "Directory scan failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_scanCancellation, cancellation))
+            {
+                _scanCancellation = null;
+            }
+
+            cancellation.Dispose();
+        }
+    }
+
+    private void FilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isUiInitialized)
+        {
+            return;
+        }
+
+        if (FilterComboBox.SelectedValue is string selectedFilter)
+        {
+            _activeFilter = selectedFilter;
+            ApplyFilterAndRender();
+        }
+    }
+
+    private void ApplyFilterAndRender()
+    {
+        if (_root is null)
+        {
+            RenderGraph();
+            return;
+        }
+
+        _includedNodes = BuildIncludedNodes(_root, _activeFilter);
+        _includedNodes.Add(_root);
+
+        if (_activeFilter != "*")
+        {
+            ExpandIncludedPaths(_root, _includedNodes);
+        }
+
+        RenderGraph();
+    }
+
+    private static HashSet<FileNode> BuildIncludedNodes(FileNode root, string extensionFilter)
+    {
+        var included = new HashSet<FileNode>();
+        if (extensionFilter == "*")
+        {
+            AddAllNodes(root, included);
+            return included;
+        }
+
+        MarkMatchingFilesAndAncestors(root, extensionFilter, included);
+        return included;
+    }
+
+    private static void AddAllNodes(FileNode node, HashSet<FileNode> included)
+    {
+        included.Add(node);
+        foreach (var child in node.Children)
+        {
+            AddAllNodes(child, included);
+        }
+    }
+
+    private static bool MarkMatchingFilesAndAncestors(FileNode node, string extensionFilter, HashSet<FileNode> included)
+    {
+        if (!node.IsDirectory)
+        {
+            if (!string.Equals(node.Extension, extensionFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            included.Add(node);
+            return true;
+        }
+
+        var hasMatchingDescendant = false;
+        foreach (var child in node.Children)
+        {
+            if (MarkMatchingFilesAndAncestors(child, extensionFilter, included))
+            {
+                hasMatchingDescendant = true;
+            }
+        }
+
+        if (hasMatchingDescendant)
+        {
+            included.Add(node);
+        }
+
+        return hasMatchingDescendant;
+    }
+
+    private static void ExpandIncludedPaths(FileNode node, HashSet<FileNode> included)
+    {
+        if (!node.IsDirectory)
+        {
+            return;
+        }
+
+        var hasIncludedChild = false;
+        foreach (var child in node.Children)
+        {
+            if (included.Contains(child))
+            {
+                hasIncludedChild = true;
+                ExpandIncludedPaths(child, included);
+            }
+        }
+
+        if (hasIncludedChild)
+        {
+            node.IsExpanded = true;
+        }
+    }
+
+    private void RenderGraph(FileNode? centerOnNode = null)
+    {
+        GraphCanvas.Children.Clear();
+
+        if (_root is null)
+        {
+            GraphCanvas.Width = 1;
+            GraphCanvas.Height = 1;
+            EmptyTitleTextBlock.Text = "Explore your files";
+            EmptyDescriptionTextBlock.Text = "Select a directory to build an interactive folder graph.";
+            EmptyStatePanel.Visibility = Visibility.Visible;
+            return;
+        }
+
+        _includedNodes = BuildIncludedNodes(_root, _activeFilter);
+        _includedNodes.Add(_root);
+        var positions = new Dictionary<FileNode, NodePosition>();
+        var nextLeafY = GraphMargin;
+        LayoutNode(_root, 0, positions, ref nextLeafY);
+
+        foreach (var pair in positions)
+        {
+            var parent = pair.Key;
+            var parentPosition = pair.Value;
+            if (!parent.IsDirectory || !parent.IsExpanded)
+            {
+                continue;
+            }
+
+            foreach (var child in parent.Children)
+            {
+                if (!positions.TryGetValue(child, out var childPosition))
+                {
+                    continue;
+                }
+
+                var startX = parentPosition.X + NodeWidth;
+                var endX = childPosition.X;
+                var middleX = startX + (endX - startX) / 2;
+                var parentY = parentPosition.Y + NodeHeaderHeight / 2;
+                var childY = childPosition.Y + NodeHeaderHeight / 2;
+                var line = new Polyline
+                {
+                    Points = new PointCollection
+                    {
+                        new(startX, parentY),
+                        new(middleX, parentY),
+                        new(middleX, childY),
+                        new(endX, childY)
+                    },
+                    Stroke = new SolidColorBrush(Color.FromRgb(190, 200, 214)),
+                    StrokeThickness = 1.35,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    IsHitTestVisible = false
+                };
+                GraphCanvas.Children.Add(line);
+            }
+        }
+
+        foreach (var pair in positions)
+        {
+            AddNodeVisual(pair.Key, pair.Value);
+        }
+
+        var maximumX = positions.Values.Max(position => position.X + NodeWidth);
+        GraphCanvas.Width = Math.Max(1, maximumX + GraphMargin);
+        GraphCanvas.Height = Math.Max(1, nextLeafY + GraphMargin);
+        var noMatches = positions.Count == 1 && _activeFilter != "*";
+        EmptyStatePanel.Visibility = noMatches ? Visibility.Visible : Visibility.Collapsed;
+
+        if (noMatches)
+        {
+            EmptyTitleTextBlock.Text = "No matching files";
+            EmptyDescriptionTextBlock.Text = $"No {FilterComboBox.Text} files were found under this folder.";
+        }
+
+        if (centerOnNode is not null && positions.TryGetValue(centerOnNode, out var centerPosition))
+        {
+            CenterOnNode(centerPosition);
+        }
+    }
+
+    private double LayoutNode(FileNode node, int depth, Dictionary<FileNode, NodePosition> positions, ref double nextLeafY)
+    {
+        List<FileNode> visibleChildren = node.IsDirectory && node.IsExpanded
+            ? node.Children.Where(_includedNodes.Contains).ToList()
+            : [];
+
+        double y;
+        if (visibleChildren.Count == 0)
+        {
+            y = nextLeafY;
+            nextLeafY += LeafSpacing;
+        }
+        else
+        {
+            var firstY = LayoutNode(visibleChildren[0], depth + 1, positions, ref nextLeafY);
+            var lastY = firstY;
+            for (var index = 1; index < visibleChildren.Count; index++)
+            {
+                lastY = LayoutNode(visibleChildren[index], depth + 1, positions, ref nextLeafY);
+            }
+
+            y = (firstY + lastY) / 2;
+        }
+
+        positions[node] = new NodePosition(GraphMargin + depth * HorizontalStep, y);
+        return y;
+    }
+
+    private void AddNodeVisual(FileNode node, NodePosition position)
+    {
+        var canToggleExpansion =
+            node.IsDirectory &&
+            node.Children.Any(_includedNodes.Contains) &&
+            !node.IsReparsePoint;
+
+        if (canToggleExpansion)
+        {
+            var expansionLabel = new TextBlock
+            {
+                Text = node.IsExpanded ? "−" : "+",
+                Width = 25,
+                Height = 19,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Color.FromRgb(65, 80, 100)),
+                Background = Brushes.Transparent
+            };
+
+            Canvas.SetLeft(
+                expansionLabel,
+                position.X + (NodeWidth - expansionLabel.Width) / 2);
+
+            Canvas.SetTop(expansionLabel, position.Y - 22);
+
+            GraphCanvas.Children.Add(expansionLabel);
+        }
+
+        var nodeContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        nodeContent.Children.Add(new Image
+        {
+            Source = GetIcon(node),
+            Width = 29,
+            Height = 29,
+            Stretch = Stretch.Uniform,
+            Margin = new Thickness(0, 0, 9, 0)
+        });
+        nodeContent.Children.Add(new TextBlock
+        {
+            Text = node.Name,
+            MaxWidth = 178,
+            FontSize = 12.5,
+            FontWeight = node.IsDirectory ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = new SolidColorBrush(Color.FromRgb(49, 63, 82)),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = node.Name
+        });
+
+        var card = new Border
+        {
+            Width = NodeWidth,
+            Height = NodeHeaderHeight,
+            Padding = new Thickness(10, 6, 10, 6),
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(node.IsDirectory
+                ? Color.FromRgb(200, 211, 226)
+                : Color.FromRgb(221, 226, 234)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            ToolTip = node.FullPath,
+            Child = nodeContent,
+            Cursor = canToggleExpansion ? Cursors.Hand : Cursors.Arrow
+        };
+        if (canToggleExpansion)
+        {
+            card.MouseLeftButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+
+                var isExpanding = !node.IsExpanded;
+                node.IsExpanded = isExpanding;
+
+                RenderGraph(isExpanding ? node : null);
+            };
+        }
+        Canvas.SetLeft(card, position.X);
+        Canvas.SetTop(card, position.Y);
+        GraphCanvas.Children.Add(card);
+
+        var actionHost = new Grid
+        {
+            Width = NodeWidth,
+            Height = 27
+        };
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        actionHost.Children.Add(actions);
+        var openButton = new Button
+        {
+            Content = "Open in Explorer",
+            Width = 169,
+            Style = (Style)FindResource("NodeActionButtonStyle"),
+            ToolTip = node.IsDirectory ? "Open this folder in File Explorer" : "Open the parent folder and select this file"
+        };
+        openButton.Click += (_, _) => OpenInExplorer(node);
+        actions.Children.Add(openButton);
+
+        var copyButton = new Button
+        {
+            Width = 29,
+            Margin = new Thickness(5, 0, 0, 0),
+            Padding = new Thickness(4),
+            Style = (Style)FindResource("NodeActionButtonStyle"),
+            ToolTip = "Copy full path"
+        };
+        copyButton.Content = new Image
+        {
+            Source = GetIcon("copy.png"),
+            Width = 15,
+            Height = 15,
+            Stretch = Stretch.Uniform
+        };
+        copyButton.Click += (_, _) => CopyPath(node.FullPath);
+        actions.Children.Add(copyButton);
+
+        Canvas.SetLeft(actionHost, position.X);
+        Canvas.SetTop(actionHost, position.Y + NodeHeaderHeight + 4);
+        GraphCanvas.Children.Add(actionHost);
+    }
+
+    private ImageSource GetIcon(FileNode node)
+    {
+        if (node.IsDirectory)
+        {
+            return GetIcon("folder.png");
+        }
+
+        var iconFile = node.Extension switch
+        {
+            ".rvt" => "rvt.png",
+            ".rfa" => "rfa.png",
+            ".pdf" => "pdf.png",
+            ".xlsx" or ".xls" or ".xlsm" or ".xlsb" => "xlsx.png",
+            ".docx" or ".doc" or ".docm" or ".rtf" => "docx.png",
+            ".dwg" or ".dxf" => "dwg.png",
+            ".ifc" => "ifc.png",
+            _ => "file.png"
+        };
+
+        return GetIcon(iconFile);
+    }
+
+    private ImageSource GetIcon(string iconFile)
+    {
+        if (_iconCache.TryGetValue(iconFile, out var cachedIcon))
+        {
+            return cachedIcon;
+        }
+
+        var icon = new BitmapImage();
+        icon.BeginInit();
+        icon.UriSource = new Uri($"pack://application:,,,/Assets/Icons/{iconFile}", UriKind.Absolute);
+        icon.CacheOption = BitmapCacheOption.OnLoad;
+        icon.EndInit();
+        icon.Freeze();
+        _iconCache[iconFile] = icon;
+        return icon;
+    }
+
+    private void OpenInExplorer(FileNode node)
+    {
+        try
+        {
+            var arguments = node.IsDirectory
+                ? $"\"{node.FullPath}\""
+                : $"/select,\"{node.FullPath}\"";
+            Process.Start(new ProcessStartInfo("explorer.exe", arguments)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, exception.Message, "Could not open File Explorer", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void CopyPath(string path)
+    {
+        try
+        {
+            Clipboard.SetText(path);
+            StatusText.Text = "Path copied to clipboard";
+        }
+        catch (Exception exception) when (exception is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
+        {
+            MessageBox.Show(this, exception.Message, "Could not copy path", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ZoomInButton_Click(object sender, RoutedEventArgs e) => ZoomAtViewportCenter(1.2);
+
+    private void ZoomOutButton_Click(object sender, RoutedEventArgs e) => ZoomAtViewportCenter(1 / 1.2);
+
+    private void FitViewButton_Click(object sender, RoutedEventArgs e) => FitToView();
+
+    private void ZoomAtViewportCenter(double factor)
+    {
+        ZoomAt(new Point(GraphViewport.ActualWidth / 2, GraphViewport.ActualHeight / 2), factor);
+    }
+
+    private void ZoomAt(Point center, double factor)
+    {
+        var matrix = _graphTransform.Matrix;
+        var currentScale = matrix.M11;
+        var targetScale = Math.Clamp(currentScale * factor, MinimumZoom, MaximumZoom);
+        var adjustedFactor = targetScale / currentScale;
+        matrix.ScaleAt(adjustedFactor, adjustedFactor, center.X, center.Y);
+        _graphTransform.Matrix = matrix;
+    }
+
+    private void CenterOnNode(NodePosition position)
+    {
+        if (GraphViewport.ActualWidth <= 0 ||
+            GraphViewport.ActualHeight <= 0)
+        {
+            return;
+        }
+
+        var matrix = _graphTransform.Matrix;
+        var scale = matrix.M11;
+
+        var nodeCenterX = position.X + NodeWidth / 2;
+        var nodeCenterY = position.Y + NodeHeaderHeight / 2;
+
+        matrix.OffsetX = GraphViewport.ActualWidth / 2
+            - nodeCenterX * scale;
+
+        matrix.OffsetY = GraphViewport.ActualHeight / 2
+            - nodeCenterY * scale;
+
+        _graphTransform.Matrix = matrix;
+    }
+
+    private void FitToView()
+    {
+        if (_root is null || GraphViewport.ActualWidth <= 0 || GraphViewport.ActualHeight <= 0 || GraphCanvas.Width <= 0 || GraphCanvas.Height <= 0)
+        {
+            return;
+        }
+
+        var availableWidth = Math.Max(1, GraphViewport.ActualWidth - 64);
+        var availableHeight = Math.Max(1, GraphViewport.ActualHeight - 64);
+        var scale = Math.Clamp(Math.Min(availableWidth / GraphCanvas.Width, availableHeight / GraphCanvas.Height), MinimumZoom, 1.5);
+        var offsetX = (GraphViewport.ActualWidth - GraphCanvas.Width * scale) / 2;
+        var offsetY = (GraphViewport.ActualHeight - GraphCanvas.Height * scale) / 2;
+        _graphTransform.Matrix = new Matrix(scale, 0, 0, scale, offsetX, offsetY);
+    }
+
+    private void GraphViewport_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        ZoomAt(e.GetPosition(GraphViewport), e.Delta > 0 ? 1.12 : 1 / 1.12);
+        e.Handled = true;
+    }
+
+    private void GraphViewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || (e.OriginalSource != GraphCanvas && e.OriginalSource != GraphViewport))
+        {
+            return;
+        }
+
+        _isPanning = true;
+        _panStart = e.GetPosition(GraphViewport);
+        var matrix = _graphTransform.Matrix;
+        _panStartOffsetX = matrix.OffsetX;
+        _panStartOffsetY = matrix.OffsetY;
+        GraphViewport.Cursor = Cursors.Hand;
+        GraphViewport.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void GraphViewport_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isPanning)
+        {
+            return;
+        }
+
+        var current = e.GetPosition(GraphViewport);
+        var delta = current - _panStart;
+        var matrix = _graphTransform.Matrix;
+        matrix.OffsetX = _panStartOffsetX + delta.X;
+        matrix.OffsetY = _panStartOffsetY + delta.Y;
+        _graphTransform.Matrix = matrix;
+    }
+
+    private void GraphViewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isPanning)
+        {
+            return;
+        }
+
+        _isPanning = false;
+        GraphViewport.ReleaseMouseCapture();
+        GraphViewport.Cursor = Cursors.Arrow;
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _scanCancellation?.Cancel();
+        base.OnClosed(e);
+    }
+
+    private sealed record NodePosition(double X, double Y);
+}

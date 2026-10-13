@@ -1,0 +1,166 @@
+<Window x:Class="FileGraph.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="File Graph Visualizer"
+        Width="1360"
+        Height="840"
+        MinWidth="900"
+        MinHeight="600"
+        WindowStartupLocation="CenterScreen"
+        Background="#F4F6FA">
+    <Window.Resources>
+        <Style x:Key="ToolbarButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="13,0" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="Foreground" Value="#263342" />
+            <Setter Property="BorderBrush" Value="#D4DAE3" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#EEF3FA" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background" Value="#DFE8F5" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="NodeActionButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="27" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="Foreground" Value="#354357" />
+            <Setter Property="BorderBrush" Value="#D4DAE3" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ActionBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ActionBorder" Property="Background" Value="#EDF3FB" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ActionBorder" Property="Background" Value="#DEE8F6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="30" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E0E5ED" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="True" Margin="18,12">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Click="SelectFolderButton_Click" Background="#275DAD" Foreground="#FFFFFF" BorderBrush="#275DAD" Content="Select folder" />
+                    <TextBlock Text="File type" VerticalAlignment="Center" Foreground="#657286" Margin="6,0,8,0" FontSize="12" />
+                    <ComboBox x:Name="FilterComboBox"
+                              Width="128"
+                              Height="34"
+                              VerticalContentAlignment="Center"
+                              SelectedValuePath="Tag"
+                              SelectionChanged="FilterComboBox_SelectionChanged">
+                        <ComboBoxItem Content="All files" Tag="*" IsSelected="True" />
+                        <ComboBoxItem Content="RVT" Tag=".rvt" />
+                        <ComboBoxItem Content="RFA" Tag=".rfa" />
+                        <ComboBoxItem Content="PDF" Tag=".pdf" />
+                        <ComboBoxItem Content="DOCX" Tag=".docx" />
+                        <ComboBoxItem Content="XLSX" Tag=".xlsx" />
+                        <ComboBoxItem Content="DWG" Tag=".dwg" />
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Click="ZoomOutButton_Click" Content="−" Width="38" Padding="0" Margin="0,0,6,0" FontSize="18" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Click="ZoomInButton_Click" Content="+" Width="38" Padding="0" Margin="0,0,8,0" FontSize="18" />
+                    <Button Style="{StaticResource ToolbarButtonStyle}" Click="FitViewButton_Click" Content="Fit view" Margin="0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E0E5ED" BorderThickness="0,0,0,1" Padding="19,10">
+            <DockPanel LastChildFill="True">
+                <TextBlock x:Name="StatusText"
+                           DockPanel.Dock="Right"
+                           Text="Select a folder to begin"
+                           Foreground="#69778B"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Margin="14,0,0,0" />
+                <TextBlock x:Name="PathText"
+                           Text="No folder selected"
+                           Foreground="#354357"
+                           FontSize="12"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           ToolTip="Selected folder path" />
+            </DockPanel>
+        </Border>
+
+        <Grid x:Name="GraphViewport"
+              Grid.Row="2"
+              Background="#F4F6FA"
+              ClipToBounds="True"
+              PreviewMouseLeftButtonDown="GraphViewport_MouseLeftButtonDown"
+              PreviewMouseMove="GraphViewport_MouseMove"
+              PreviewMouseLeftButtonUp="GraphViewport_MouseLeftButtonUp"
+              PreviewMouseWheel="GraphViewport_MouseWheel">
+            <Canvas x:Name="GraphCanvas"
+                    Width="1"
+                    Height="1"
+                    Background="Transparent"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top" />
+            <StackPanel x:Name="EmptyStatePanel" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                <TextBlock x:Name="EmptyTitleTextBlock" Text="Explore your files" FontSize="20" FontWeight="SemiBold" Foreground="#3B485C" HorizontalAlignment="Center" />
+                <TextBlock x:Name="EmptyDescriptionTextBlock" Text="Select a directory to build an interactive folder graph." FontSize="13" Foreground="#778398" Margin="0,8,0,0" HorizontalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="3" Background="#FFFFFF" BorderBrush="#E0E5ED" BorderThickness="0,1,0,0" Padding="18,0">
+            <TextBlock Text="Drag empty space to pan   ·   Mouse wheel to zoom   ·   Expand folders to explore   ·   Filter by file type"
+                       FontSize="10.5"
+                       Foreground="#7A8698"
+                       VerticalAlignment="Center" />
+        </Border>
+    </Grid>
+</Window>
