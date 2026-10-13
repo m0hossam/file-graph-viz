@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -20,25 +19,50 @@ public partial class MainWindow : Window
     private const double GraphMargin = 44;
     private const double MinimumZoom = 0.08;
     private const double MaximumZoom = 3.0;
+    private const string AllFilesExtension = "*";
 
-    private bool _isUiInitialized;
     private readonly MatrixTransform _graphTransform = new(Matrix.Identity);
     private readonly Dictionary<string, ImageSource> _iconCache = new(StringComparer.OrdinalIgnoreCase);
     private FileNode? _root;
     private CancellationTokenSource? _scanCancellation;
     private int _scanGeneration;
-    private string _activeFilter = "*";
     private bool _isPanning;
     private Point _panStart;
     private double _panStartOffsetX;
     private double _panStartOffsetY;
     private HashSet<FileNode> _includedNodes = [];
+    private HashSet<string> _activeFilter = new()
+    {
+        AllFilesExtension
+    };
+    private readonly Dictionary<string, string> _extensionToLabel = new()
+    {
+        [".xlsx"] = "XLSX",
+        [".xls"] = "XLSX",
+        [".xlsm"] = "XLSX",
+
+        [".docx"] = "DOCX",
+        [".doc"] = "DOCX",
+
+        [".pptx"] = "PPTX",
+        [".ppt"] = "PPTX",
+
+        [".pdf"] = "PDF",
+
+        [".rvt"] = "RVT",
+        [".rfa"] = "RFA",
+
+        [".dwg"] = "DWG",
+
+        [".png"] = "Images",
+        [".jpg"] = "Images",
+        [".jpeg"] = "Images"
+    };
 
     public MainWindow()
     {
         InitializeComponent();
         GraphCanvas.RenderTransform = _graphTransform;
-        _isUiInitialized = true;
     }
 
     private async void SelectFolderButton_Click(object sender, RoutedEventArgs e)
@@ -122,20 +146,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void FilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_isUiInitialized)
-        {
-            return;
-        }
-
-        if (FilterComboBox.SelectedValue is string selectedFilter)
-        {
-            _activeFilter = selectedFilter;
-            ApplyFilterAndRender();
-        }
-    }
-
     private void ApplyFilterAndRender()
     {
         if (_root is null)
@@ -147,7 +157,7 @@ public partial class MainWindow : Window
         _includedNodes = BuildIncludedNodes(_root, _activeFilter);
         _includedNodes.Add(_root);
 
-        if (_activeFilter != "*")
+        if (!_activeFilter.Contains(AllFilesExtension))
         {
             ExpandIncludedPaths(_root, _includedNodes);
         }
@@ -155,10 +165,10 @@ public partial class MainWindow : Window
         RenderGraph();
     }
 
-    private static HashSet<FileNode> BuildIncludedNodes(FileNode root, string extensionFilter)
+    private static HashSet<FileNode> BuildIncludedNodes(FileNode root, HashSet<string> extensionFilter)
     {
         var included = new HashSet<FileNode>();
-        if (extensionFilter == "*")
+        if (extensionFilter.Contains(AllFilesExtension))
         {
             AddAllNodes(root, included);
             return included;
@@ -177,11 +187,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private static bool MarkMatchingFilesAndAncestors(FileNode node, string extensionFilter, HashSet<FileNode> included)
+    private static bool MarkMatchingFilesAndAncestors(FileNode node, HashSet<string> extensionFilter, HashSet<FileNode> included)
     {
         if (!node.IsDirectory)
         {
-            if (!string.Equals(node.Extension, extensionFilter, StringComparison.OrdinalIgnoreCase))
+            if (!extensionFilter.Contains(node.Extension))
             {
                 return false;
             }
@@ -297,13 +307,13 @@ public partial class MainWindow : Window
         var maximumX = positions.Values.Max(position => position.X + NodeWidth);
         GraphCanvas.Width = Math.Max(1, maximumX + GraphMargin);
         GraphCanvas.Height = Math.Max(1, nextLeafY + GraphMargin);
-        var noMatches = positions.Count == 1 && _activeFilter != "*";
+        var noMatches = positions.Count == 1 && !_activeFilter.Contains(AllFilesExtension);
         EmptyStatePanel.Visibility = noMatches ? Visibility.Visible : Visibility.Collapsed;
 
         if (noMatches)
         {
             EmptyTitleTextBlock.Text = "No matching files";
-            EmptyDescriptionTextBlock.Text = $"No {FilterComboBox.Text} files were found under this folder.";
+            EmptyDescriptionTextBlock.Text = $"No matching files were found under this folder.";
         }
 
         if (centerOnNode is not null && positions.TryGetValue(centerOnNode, out var centerPosition))
@@ -647,6 +657,30 @@ public partial class MainWindow : Window
         _isPanning = false;
         GraphViewport.ReleaseMouseCapture();
         GraphViewport.Cursor = Cursors.Arrow;
+    }
+
+    private void FiltersButton_Click(object sender, RoutedEventArgs e)
+    {
+        var filtersWindow = new FiltersWindow(AllFilesExtension, _extensionToLabel, _activeFilter)
+        {
+            Owner = this
+        };
+
+        if (filtersWindow.ShowDialog() == true)
+        {
+            _activeFilter = filtersWindow.SelectedExtensions;
+
+            if (_activeFilter.Contains(AllFilesExtension))
+            {
+                FiltersText.Visibility = Visibility.Hidden;
+            }
+            else
+            {
+                FiltersText.Visibility = Visibility.Visible;
+            }
+
+            ApplyFilterAndRender();
+        }
     }
 
     protected override void OnClosed(EventArgs e)

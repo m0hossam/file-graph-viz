@@ -92,21 +92,14 @@
             <DockPanel LastChildFill="True" Margin="18,12">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource ToolbarButtonStyle}" Click="SelectFolderButton_Click" Background="#275DAD" Foreground="#FFFFFF" BorderBrush="#275DAD" Content="Select folder" />
-                    <TextBlock Text="File type" VerticalAlignment="Center" Foreground="#657286" Margin="6,0,8,0" FontSize="12" />
-                    <ComboBox x:Name="FilterComboBox"
-                              Width="128"
-                              Height="34"
-                              VerticalContentAlignment="Center"
-                              SelectedValuePath="Tag"
-                              SelectionChanged="FilterComboBox_SelectionChanged">
-                        <ComboBoxItem Content="All files" Tag="*" IsSelected="True" />
-                        <ComboBoxItem Content="RVT" Tag=".rvt" />
-                        <ComboBoxItem Content="RFA" Tag=".rfa" />
-                        <ComboBoxItem Content="PDF" Tag=".pdf" />
-                        <ComboBoxItem Content="DOCX" Tag=".docx" />
-                        <ComboBoxItem Content="XLSX" Tag=".xlsx" />
-                        <ComboBoxItem Content="DWG" Tag=".dwg" />
-                    </ComboBox>
+                    <Button Content="Filters" Click="FiltersButton_Click" Style="{StaticResource ToolbarButtonStyle}"/>
+                    <TextBlock x:Name="FiltersText"
+                           Text="**Filters applied**"
+                           Visibility="Hidden"
+                           Foreground="#69778B"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           Margin="14,0,0,0" />
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">

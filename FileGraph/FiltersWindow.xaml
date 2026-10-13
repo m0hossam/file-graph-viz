@@ -1,0 +1,46 @@
+﻿<Window x:Class="FileGraph.FiltersWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Filters"
+        Width="260"
+        SizeToContent="Height"
+        MaxHeight="500"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Select all -->
+        <CheckBox x:Name="AllFilesCheckBox"
+                  Grid.Row="0"
+                  Content="All Files"
+                  FontWeight="SemiBold"
+                  Margin="0,0,0,10"
+                  IsChecked="True"
+                  Checked="AllFilesCheckBox_Checked"
+                  Unchecked="AllFilesCheckBox_Unchecked"/>
+        
+        <!-- Dynamically populated file types -->
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      MaxHeight="340"
+                      Margin="0,10,0,10">
+
+            <StackPanel x:Name="FileTypesPanel"/>
+        </ScrollViewer>
+
+        <!-- Apply -->
+        <Button Grid.Row="2"
+                Content="Apply Filters"
+                Height="34"
+                MinWidth="120"
+                HorizontalAlignment="Stretch"
+                Click="ApplyFilters_Click"/>
+    </Grid>
+</Window>
