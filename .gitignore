@@ -363,3 +363,4 @@ MigrationBackup/
 FodyWeavers.xsd
 *.db
 /FileGraph/agents.md
+/AGENTS.md
