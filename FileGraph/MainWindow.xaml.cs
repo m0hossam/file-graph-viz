@@ -634,9 +634,9 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void GraphViewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void GraphViewport_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || (e.OriginalSource != GraphCanvas && e.OriginalSource != GraphViewport))
+        if (e.ChangedButton != MouseButton.Middle)
         {
             return;
         }
@@ -666,9 +666,9 @@ public partial class MainWindow : Window
         _graphTransform.Matrix = matrix;
     }
 
-    private void GraphViewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private void GraphViewport_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_isPanning)
+        if (!_isPanning || e.ChangedButton != MouseButton.Middle)
         {
             return;
         }

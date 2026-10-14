@@ -1,0 +1,20 @@
+Upcoming:
+
+- Export current structure to Excel
+- Temporarily highlight shrunk folder or re-center on it
+- Add ability to expand/shrink by level
+- Add extension filters from all scanned files
+- Make mouse controls like Revit
+- Customize mouse controls and button shortcuts (user settings file)
+- Replace file icons with their actual icons
+- Right-click, actually open the file
+- Move/Copy files by dragging from one folder to another
+- Add preview for files??
+- Show label for parent path when hovering over line
+- Improve centering/fitting view
+
+Done:
+
+- Filter by multiple file extensions
+- Search by file name
+- Only expand root if no active filter/search

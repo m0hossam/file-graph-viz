@@ -142,9 +142,9 @@
               Grid.Row="2"
               Background="#F4F6FA"
               ClipToBounds="True"
-              PreviewMouseLeftButtonDown="GraphViewport_MouseLeftButtonDown"
+              PreviewMouseDown="GraphViewport_MouseDown"
               PreviewMouseMove="GraphViewport_MouseMove"
-              PreviewMouseLeftButtonUp="GraphViewport_MouseLeftButtonUp"
+              PreviewMouseUp="GraphViewport_MouseUp"
               PreviewMouseWheel="GraphViewport_MouseWheel">
             <Canvas x:Name="GraphCanvas"
                     Width="1"
@@ -166,7 +166,7 @@
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0"
-                   Text="Drag empty space to pan   ·   Mouse wheel to zoom   ·   Expand folders to explore   ·   Filter by file type"
+                   Text="Hold middle mouse button and drag to pan   ·   Mouse wheel to zoom   ·   Expand folders to explore   ·   Filter by file type"
                    FontSize="10.5"
                    Foreground="#7A8698"
                    VerticalAlignment="Center" />
