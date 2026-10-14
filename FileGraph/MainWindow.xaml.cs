@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private double _panStartOffsetX;
     private double _panStartOffsetY;
     private HashSet<FileNode> _includedNodes = [];
+    private string _activeSearch = string.Empty;
     private HashSet<string> _activeFilter = new()
     {
         AllFilesExtension
@@ -171,16 +172,20 @@ public partial class MainWindow : Window
 
     private void ApplyFilterAndRender()
     {
+        FiltersText.Visibility = _activeFilter.Contains(AllFilesExtension) && _activeSearch.Length == 0
+            ? Visibility.Hidden
+            : Visibility.Visible;
+
         if (_root is null)
         {
             RenderGraph();
             return;
         }
 
-        _includedNodes = BuildIncludedNodes(_root, _activeFilter);
+        _includedNodes = BuildIncludedNodes(_root, _activeFilter, _activeSearch);
         _includedNodes.Add(_root);
 
-        if (!_activeFilter.Contains(AllFilesExtension))
+        if (!_activeFilter.Contains(AllFilesExtension) || _activeSearch.Length > 0)
         {
             ExpandIncludedPaths(_root, _includedNodes);
         }
@@ -188,16 +193,16 @@ public partial class MainWindow : Window
         RenderGraph();
     }
 
-    private static HashSet<FileNode> BuildIncludedNodes(FileNode root, HashSet<string> extensionFilter)
+    private static HashSet<FileNode> BuildIncludedNodes(FileNode root, HashSet<string> extensionFilter, string search)
     {
         HashSet<FileNode> included = new HashSet<FileNode>();
-        if (extensionFilter.Contains(AllFilesExtension))
+        if (extensionFilter.Contains(AllFilesExtension) && search.Length == 0)
         {
             AddAllNodes(root, included);
             return included;
         }
 
-        MarkMatchingFilesAndAncestors(root, extensionFilter, included);
+        MarkMatchingFilesAndAncestors(root, extensionFilter, search, included);
         return included;
     }
 
@@ -210,11 +215,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private static bool MarkMatchingFilesAndAncestors(FileNode node, HashSet<string> extensionFilter, HashSet<FileNode> included)
+    private static bool MarkMatchingFilesAndAncestors(FileNode node, HashSet<string> extensionFilter, string search, HashSet<FileNode> included)
     {
         if (!node.IsDirectory)
         {
-            if (!extensionFilter.Contains(node.Extension))
+            if ((!extensionFilter.Contains(AllFilesExtension) && !extensionFilter.Contains(node.Extension)) ||
+                !node.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -226,7 +232,7 @@ public partial class MainWindow : Window
         bool hasMatchingDescendant = false;
         foreach (FileNode child in node.Children)
         {
-            if (MarkMatchingFilesAndAncestors(child, extensionFilter, included))
+            if (MarkMatchingFilesAndAncestors(child, extensionFilter, search, included))
             {
                 hasMatchingDescendant = true;
             }
@@ -277,7 +283,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _includedNodes = BuildIncludedNodes(_root, _activeFilter);
+        _includedNodes = BuildIncludedNodes(_root, _activeFilter, _activeSearch);
         _includedNodes.Add(_root);
         Dictionary<FileNode, NodePosition> positions = new Dictionary<FileNode, NodePosition>();
         double nextLeafY = GraphMargin;
@@ -330,7 +336,8 @@ public partial class MainWindow : Window
         double maximumX = positions.Values.Max(position => position.X + NodeWidth);
         GraphCanvas.Width = Math.Max(1, maximumX + GraphMargin);
         GraphCanvas.Height = Math.Max(1, nextLeafY + GraphMargin);
-        bool noMatches = positions.Count == 1 && !_activeFilter.Contains(AllFilesExtension);
+        bool noMatches = _includedNodes.Count == 1 &&
+            (!_activeFilter.Contains(AllFilesExtension) || _activeSearch.Length > 0);
         EmptyStatePanel.Visibility = noMatches ? Visibility.Visible : Visibility.Collapsed;
 
         if (noMatches)
@@ -685,18 +692,21 @@ public partial class MainWindow : Window
         if (filtersWindow.ShowDialog() == true)
         {
             _activeFilter = filtersWindow.SelectedExtensions;
-
-            if (_activeFilter.Contains(AllFilesExtension))
-            {
-                FiltersText.Visibility = Visibility.Hidden;
-            }
-            else
-            {
-                FiltersText.Visibility = Visibility.Visible;
-            }
-
+            _activeSearch = SearchTextBox.Text.Trim();
             ApplyFilterAndRender();
         }
+    }
+
+    private void SearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        _activeSearch = SearchTextBox.Text.Trim();
+        ApplyFilterAndRender();
+    }
+
+    private void ResetSearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        SearchTextBox.Clear();
+        SearchButton_Click(sender, e);
     }
 
     protected override void OnClosed(EventArgs e)

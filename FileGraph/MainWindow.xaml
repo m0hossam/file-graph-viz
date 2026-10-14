@@ -93,6 +93,15 @@
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource ToolbarButtonStyle}" Click="SelectFolderButton_Click" Background="#275DAD" Foreground="#FFFFFF" BorderBrush="#275DAD" Content="Select folder" />
                     <Button Content="Filters" Click="FiltersButton_Click" Style="{StaticResource ToolbarButtonStyle}"/>
+                    <TextBox x:Name="SearchTextBox"
+                             Width="150"
+                             Height="34"
+                             Margin="0,0,8,0"
+                             Padding="8,0"
+                             VerticalContentAlignment="Center"
+                             ToolTip="Search by file name" />
+                    <Button Content="Search" Click="SearchButton_Click" Style="{StaticResource ToolbarButtonStyle}"/>
+                    <Button Content="Reset Search" Click="ResetSearchButton_Click" Style="{StaticResource ToolbarButtonStyle}"/>
                     <TextBlock x:Name="FiltersText"
                            Text="**Filters applied**"
                            Visibility="Hidden"
