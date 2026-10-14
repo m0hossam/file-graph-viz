@@ -90,7 +90,7 @@ public partial class MainWindow : Window
 
     private async void SelectFolderButton_Click(object sender, RoutedEventArgs e)
     {
-        using var dialog = new CommonOpenFileDialog
+        using CommonOpenFileDialog dialog = new CommonOpenFileDialog
         {
             IsFolderPicker = true,
             Title = "Select the starting directory"
@@ -107,9 +107,9 @@ public partial class MainWindow : Window
     private async Task LoadDirectoryAsync(string path)
     {
         _scanCancellation?.Cancel();
-        var cancellation = new CancellationTokenSource();
+        CancellationTokenSource cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
-        var generation = ++_scanGeneration;
+        int generation = ++_scanGeneration;
 
         _root = null;
         PathText.Text = path;
@@ -117,7 +117,7 @@ public partial class MainWindow : Window
         EmptyStatePanel.Visibility = Visibility.Visible;
         RenderGraph();
 
-        var progress = new Progress<ScanProgress>(update =>
+        Progress<ScanProgress> progress = new Progress<ScanProgress>(update =>
         {
             if (generation == _scanGeneration)
             {
@@ -127,7 +127,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var result = await Task.Run(() => DirectoryScanner.Scan(path, progress, cancellation.Token), cancellation.Token);
+            ScanResult result = await Task.Run(() => DirectoryScanner.Scan(path, progress, cancellation.Token), cancellation.Token);
             if (generation != _scanGeneration)
             {
                 return;
@@ -190,7 +190,7 @@ public partial class MainWindow : Window
 
     private static HashSet<FileNode> BuildIncludedNodes(FileNode root, HashSet<string> extensionFilter)
     {
-        var included = new HashSet<FileNode>();
+        HashSet<FileNode> included = new HashSet<FileNode>();
         if (extensionFilter.Contains(AllFilesExtension))
         {
             AddAllNodes(root, included);
@@ -204,7 +204,7 @@ public partial class MainWindow : Window
     private static void AddAllNodes(FileNode node, HashSet<FileNode> included)
     {
         included.Add(node);
-        foreach (var child in node.Children)
+        foreach (FileNode child in node.Children)
         {
             AddAllNodes(child, included);
         }
@@ -223,8 +223,8 @@ public partial class MainWindow : Window
             return true;
         }
 
-        var hasMatchingDescendant = false;
-        foreach (var child in node.Children)
+        bool hasMatchingDescendant = false;
+        foreach (FileNode child in node.Children)
         {
             if (MarkMatchingFilesAndAncestors(child, extensionFilter, included))
             {
@@ -247,8 +247,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        var hasIncludedChild = false;
-        foreach (var child in node.Children)
+        bool hasIncludedChild = false;
+        foreach (FileNode child in node.Children)
         {
             if (included.Contains(child))
             {
@@ -279,32 +279,32 @@ public partial class MainWindow : Window
 
         _includedNodes = BuildIncludedNodes(_root, _activeFilter);
         _includedNodes.Add(_root);
-        var positions = new Dictionary<FileNode, NodePosition>();
-        var nextLeafY = GraphMargin;
+        Dictionary<FileNode, NodePosition> positions = new Dictionary<FileNode, NodePosition>();
+        double nextLeafY = GraphMargin;
         LayoutNode(_root, 0, positions, ref nextLeafY);
 
-        foreach (var pair in positions)
+        foreach (KeyValuePair<FileNode, NodePosition> pair in positions)
         {
-            var parent = pair.Key;
-            var parentPosition = pair.Value;
+            FileNode parent = pair.Key;
+            NodePosition parentPosition = pair.Value;
             if (!parent.IsDirectory || !parent.IsExpanded)
             {
                 continue;
             }
 
-            foreach (var child in parent.Children)
+            foreach (FileNode child in parent.Children)
             {
-                if (!positions.TryGetValue(child, out var childPosition))
+                if (!positions.TryGetValue(child, out NodePosition? childPosition))
                 {
                     continue;
                 }
 
-                var startX = parentPosition.X + NodeWidth;
-                var endX = childPosition.X;
-                var middleX = startX + (endX - startX) / 2;
-                var parentY = parentPosition.Y + NodeHeaderHeight / 2;
-                var childY = childPosition.Y + NodeHeaderHeight / 2;
-                var line = new Polyline
+                double startX = parentPosition.X + NodeWidth;
+                double endX = childPosition.X;
+                double middleX = startX + (endX - startX) / 2;
+                double parentY = parentPosition.Y + NodeHeaderHeight / 2;
+                double childY = childPosition.Y + NodeHeaderHeight / 2;
+                Polyline line = new Polyline
                 {
                     Points = new PointCollection
                     {
@@ -322,15 +322,15 @@ public partial class MainWindow : Window
             }
         }
 
-        foreach (var pair in positions)
+        foreach (KeyValuePair<FileNode, NodePosition> pair in positions)
         {
             AddNodeVisual(pair.Key, pair.Value);
         }
 
-        var maximumX = positions.Values.Max(position => position.X + NodeWidth);
+        double maximumX = positions.Values.Max(position => position.X + NodeWidth);
         GraphCanvas.Width = Math.Max(1, maximumX + GraphMargin);
         GraphCanvas.Height = Math.Max(1, nextLeafY + GraphMargin);
-        var noMatches = positions.Count == 1 && !_activeFilter.Contains(AllFilesExtension);
+        bool noMatches = positions.Count == 1 && !_activeFilter.Contains(AllFilesExtension);
         EmptyStatePanel.Visibility = noMatches ? Visibility.Visible : Visibility.Collapsed;
 
         if (noMatches)
@@ -339,7 +339,7 @@ public partial class MainWindow : Window
             EmptyDescriptionTextBlock.Text = $"No matching files were found under this folder.";
         }
 
-        if (centerOnNode is not null && positions.TryGetValue(centerOnNode, out var centerPosition))
+        if (centerOnNode is not null && positions.TryGetValue(centerOnNode, out NodePosition? centerPosition))
         {
             CenterOnNode(centerPosition);
         }
@@ -359,9 +359,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            var firstY = LayoutNode(visibleChildren[0], depth + 1, positions, ref nextLeafY);
-            var lastY = firstY;
-            for (var index = 1; index < visibleChildren.Count; index++)
+            double firstY = LayoutNode(visibleChildren[0], depth + 1, positions, ref nextLeafY);
+            double lastY = firstY;
+            for (int index = 1; index < visibleChildren.Count; index++)
             {
                 lastY = LayoutNode(visibleChildren[index], depth + 1, positions, ref nextLeafY);
             }
@@ -375,14 +375,14 @@ public partial class MainWindow : Window
 
     private void AddNodeVisual(FileNode node, NodePosition position)
     {
-        var canToggleExpansion =
+        bool canToggleExpansion =
             node.IsDirectory &&
             node.Children.Any(_includedNodes.Contains) &&
             !node.IsReparsePoint;
 
         if (canToggleExpansion)
         {
-            var expansionLabel = new TextBlock
+            TextBlock expansionLabel = new TextBlock
             {
                 Text = node.IsExpanded ? "−" : "+",
                 Width = 25,
@@ -404,7 +404,7 @@ public partial class MainWindow : Window
             GraphCanvas.Children.Add(expansionLabel);
         }
 
-        var nodeContent = new StackPanel
+        StackPanel nodeContent = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
@@ -429,7 +429,7 @@ public partial class MainWindow : Window
             ToolTip = node.Name
         });
 
-        var card = new Border
+        Border card = new Border
         {
             Width = NodeWidth,
             Height = NodeHeaderHeight,
@@ -450,7 +450,7 @@ public partial class MainWindow : Window
             {
                 e.Handled = true;
 
-                var isExpanding = !node.IsExpanded;
+                bool isExpanding = !node.IsExpanded;
                 node.IsExpanded = isExpanding;
 
                 RenderGraph(isExpanding ? node : null);
@@ -460,18 +460,18 @@ public partial class MainWindow : Window
         Canvas.SetTop(card, position.Y);
         GraphCanvas.Children.Add(card);
 
-        var actionHost = new Grid
+        Grid actionHost = new Grid
         {
             Width = NodeWidth,
             Height = 27
         };
-        var actions = new StackPanel
+        StackPanel actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center
         };
         actionHost.Children.Add(actions);
-        var openButton = new Button
+        Button openButton = new Button
         {
             Content = "Open in Explorer",
             Width = 169,
@@ -481,7 +481,7 @@ public partial class MainWindow : Window
         openButton.Click += (_, _) => OpenInExplorer(node);
         actions.Children.Add(openButton);
 
-        var copyButton = new Button
+        Button copyButton = new Button
         {
             Width = 29,
             Margin = new Thickness(5, 0, 0, 0),
@@ -521,12 +521,12 @@ public partial class MainWindow : Window
 
     private ImageSource GetIcon(string iconFile)
     {
-        if (_iconCache.TryGetValue(iconFile, out var cachedIcon))
+        if (_iconCache.TryGetValue(iconFile, out ImageSource? cachedIcon))
         {
             return cachedIcon;
         }
 
-        var icon = new BitmapImage();
+        BitmapImage icon = new BitmapImage();
         icon.BeginInit();
         icon.UriSource = new Uri($"pack://application:,,,/Assets/Icons/{iconFile}", UriKind.Absolute);
         icon.CacheOption = BitmapCacheOption.OnLoad;
@@ -540,7 +540,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var arguments = node.IsDirectory
+            string arguments = node.IsDirectory
                 ? $"\"{node.FullPath}\""
                 : $"/select,\"{node.FullPath}\"";
             Process.Start(new ProcessStartInfo("explorer.exe", arguments)
@@ -579,10 +579,10 @@ public partial class MainWindow : Window
 
     private void ZoomAt(Point center, double factor)
     {
-        var matrix = _graphTransform.Matrix;
-        var currentScale = matrix.M11;
-        var targetScale = Math.Clamp(currentScale * factor, MinimumZoom, MaximumZoom);
-        var adjustedFactor = targetScale / currentScale;
+        Matrix matrix = _graphTransform.Matrix;
+        double currentScale = matrix.M11;
+        double targetScale = Math.Clamp(currentScale * factor, MinimumZoom, MaximumZoom);
+        double adjustedFactor = targetScale / currentScale;
         matrix.ScaleAt(adjustedFactor, adjustedFactor, center.X, center.Y);
         _graphTransform.Matrix = matrix;
     }
@@ -595,11 +595,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        var matrix = _graphTransform.Matrix;
-        var scale = matrix.M11;
+        Matrix matrix = _graphTransform.Matrix;
+        double scale = matrix.M11;
 
-        var nodeCenterX = position.X + NodeWidth / 2;
-        var nodeCenterY = position.Y + NodeHeaderHeight / 2;
+        double nodeCenterX = position.X + NodeWidth / 2;
+        double nodeCenterY = position.Y + NodeHeaderHeight / 2;
 
         matrix.OffsetX = GraphViewport.ActualWidth / 2
             - nodeCenterX * scale;
@@ -617,11 +617,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        var availableWidth = Math.Max(1, GraphViewport.ActualWidth - 64);
-        var availableHeight = Math.Max(1, GraphViewport.ActualHeight - 64);
-        var scale = Math.Clamp(Math.Min(availableWidth / GraphCanvas.Width, availableHeight / GraphCanvas.Height), MinimumZoom, 1.5);
-        var offsetX = (GraphViewport.ActualWidth - GraphCanvas.Width * scale) / 2;
-        var offsetY = (GraphViewport.ActualHeight - GraphCanvas.Height * scale) / 2;
+        double availableWidth = Math.Max(1, GraphViewport.ActualWidth - 64);
+        double availableHeight = Math.Max(1, GraphViewport.ActualHeight - 64);
+        double scale = Math.Clamp(Math.Min(availableWidth / GraphCanvas.Width, availableHeight / GraphCanvas.Height), MinimumZoom, 1.5);
+        double offsetX = (GraphViewport.ActualWidth - GraphCanvas.Width * scale) / 2;
+        double offsetY = (GraphViewport.ActualHeight - GraphCanvas.Height * scale) / 2;
         _graphTransform.Matrix = new Matrix(scale, 0, 0, scale, offsetX, offsetY);
     }
 
@@ -640,7 +640,7 @@ public partial class MainWindow : Window
 
         _isPanning = true;
         _panStart = e.GetPosition(GraphViewport);
-        var matrix = _graphTransform.Matrix;
+        Matrix matrix = _graphTransform.Matrix;
         _panStartOffsetX = matrix.OffsetX;
         _panStartOffsetY = matrix.OffsetY;
         GraphViewport.Cursor = Cursors.Hand;
@@ -655,9 +655,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        var current = e.GetPosition(GraphViewport);
-        var delta = current - _panStart;
-        var matrix = _graphTransform.Matrix;
+        Point current = e.GetPosition(GraphViewport);
+        Vector delta = current - _panStart;
+        Matrix matrix = _graphTransform.Matrix;
         matrix.OffsetX = _panStartOffsetX + delta.X;
         matrix.OffsetY = _panStartOffsetY + delta.Y;
         _graphTransform.Matrix = matrix;
@@ -677,7 +677,7 @@ public partial class MainWindow : Window
 
     private void FiltersButton_Click(object sender, RoutedEventArgs e)
     {
-        var filtersWindow = new FiltersWindow(AllFilesExtension, _extensionToLabel, _activeFilter)
+        FiltersWindow filtersWindow = new FiltersWindow(AllFilesExtension, _extensionToLabel, _activeFilter)
         {
             Owner = this
         };

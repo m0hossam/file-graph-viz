@@ -27,17 +27,17 @@ namespace FileGraph
         {
             bool allFilesSelected = initiallySelected.Contains(AllFilesExtension);
 
-            var groups = ExtensionToLabel
+            IOrderedEnumerable<IGrouping<string, KeyValuePair<string, string>>> groups = ExtensionToLabel
                 .GroupBy(x => x.Value)
                 .OrderBy(g => g.Key);
 
-            foreach (var group in groups)
+            foreach (IGrouping<string, KeyValuePair<string, string>> group in groups)
             {
-                var extensions = group
+                List<string> extensions = group
                     .Select(x => x.Key)
                     .ToList();
 
-                var checkBox = new CheckBox
+                CheckBox checkBox = new CheckBox
                 {
                     Content = group.Key,
                     Margin = new Thickness(0, 4, 0, 4),
@@ -59,14 +59,12 @@ namespace FileGraph
             UpdateAllFilesCheckBox();
         }
 
-        private void AllFilesCheckBox_Checked(
-            object sender, RoutedEventArgs e)
+        private void AllFilesCheckBox_Checked(object sender, RoutedEventArgs e)
         {
             SetAllFileTypes(true);
         }
 
-        private void AllFilesCheckBox_Unchecked(
-            object sender, RoutedEventArgs e)
+        private void AllFilesCheckBox_Unchecked(object sender, RoutedEventArgs e)
         {
             SetAllFileTypes(false);
         }
@@ -76,7 +74,7 @@ namespace FileGraph
             if (_updatingAllFiles)
                 return;
 
-            foreach (var checkBox in TypeCheckBoxes.Values.Distinct())
+            foreach (CheckBox checkBox in TypeCheckBoxes.Values.Distinct())
                 checkBox.IsChecked = isChecked;
         }
 
@@ -91,8 +89,7 @@ namespace FileGraph
             _updatingAllFiles = false;
         }
 
-        private void ApplyFilters_Click(
-            object sender, RoutedEventArgs e)
+        private void ApplyFilters_Click(object sender, RoutedEventArgs e)
         {
             if (AllFilesCheckBox.IsChecked == true)
             {

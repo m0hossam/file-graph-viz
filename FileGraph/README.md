@@ -49,6 +49,8 @@ Copy `FileGraph.exe` to the target Windows 10/11 x64 PC and run it. The target P
 
 ## Project files
 
+See [Execution flow](docs/execution-flow.md) for concise diagrams of scanning, filtering, rendering, expansion, and view controls.
+
 - `MainWindow.xaml` defines the main UI and styles.
 - `MainWindow.xaml.cs` contains graph layout/rendering, filtering, pan/zoom, and Explorer/clipboard actions.
 - `FileNode.cs` defines the in-memory file/folder model.
