@@ -185,10 +185,9 @@ public partial class MainWindow : Window
         _includedNodes = BuildIncludedNodes(_root, _activeFilter, _activeSearch);
         _includedNodes.Add(_root);
 
-        if (!_activeFilter.Contains(AllFilesExtension) || _activeSearch.Length > 0)
-        {
-            ExpandIncludedPaths(_root, _includedNodes);
-        }
+        bool hasFilters = !_activeFilter.Contains(AllFilesExtension) || _activeSearch.Length > 0;
+        ExpandIncludedPaths(_root, _includedNodes, hasFilters);
+        _root.IsExpanded = true;
 
         RenderGraph();
     }
@@ -246,7 +245,7 @@ public partial class MainWindow : Window
         return hasMatchingDescendant;
     }
 
-    private static void ExpandIncludedPaths(FileNode node, HashSet<FileNode> included)
+    private static void ExpandIncludedPaths(FileNode node, HashSet<FileNode> included, bool expand)
     {
         if (!node.IsDirectory)
         {
@@ -259,14 +258,11 @@ public partial class MainWindow : Window
             if (included.Contains(child))
             {
                 hasIncludedChild = true;
-                ExpandIncludedPaths(child, included);
+                ExpandIncludedPaths(child, included, expand);
             }
         }
 
-        if (hasIncludedChild)
-        {
-            node.IsExpanded = true;
-        }
+        node.IsExpanded = expand && hasIncludedChild;
     }
 
     private void RenderGraph(FileNode? centerOnNode = null)
