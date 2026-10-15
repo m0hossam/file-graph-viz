@@ -1,0 +1,184 @@
+using System.ComponentModel;
+using System.IO;
+using System.Security;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace FileGraph;
+
+public partial class MainWindow
+{
+    private FileNode? _transferSource;
+    private bool _transferIsCut;
+    private bool _isPasting;
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_isPasting)
+        {
+            e.Cancel = true;
+            StatusText.Text = "Wait for the file operation to finish before closing.";
+        }
+    }
+
+    private void AddTransferMenu(Border card, FileNode node)
+    {
+        ContextMenu menu = new ContextMenu();
+        if (node.IsDirectory)
+        {
+            MenuItem paste = new MenuItem { Header = "Paste", IsEnabled = false };
+            paste.Click += async (_, _) => await PasteAsync(node);
+            menu.Items.Add(paste);
+            menu.Opened += (_, _) =>
+                paste.IsEnabled = _transferSource is not null && !_isPasting;
+        }
+        else
+        {
+            MenuItem copy = new MenuItem { Header = "Copy" };
+            MenuItem cut = new MenuItem { Header = "Cut" };
+            copy.Click += (_, _) => BeginTransfer(node, false);
+            cut.Click += (_, _) => BeginTransfer(node, true);
+            menu.Items.Add(copy);
+            menu.Items.Add(cut);
+            menu.Opened += (_, _) =>
+            {
+                copy.IsEnabled = !_isPasting;
+                cut.IsEnabled = !_isPasting;
+            };
+        }
+
+        menu.PreviewKeyDown += Transfer_PreviewKeyDown;
+        card.ContextMenu = menu;
+    }
+
+    private void BeginTransfer(FileNode source, bool isCut)
+    {
+        if (_isPasting)
+        {
+            return;
+        }
+
+        ClearTransfer();
+        _transferSource = source;
+        _transferIsCut = isCut;
+        TransferIcon.Source = GetIcon(source);
+        TransferName.Text = source.Name;
+        CompositionTarget.Rendering += UpdateTransferPreview;
+        UpdateTransferPreview(null, EventArgs.Empty);
+        RenderGraph();
+    }
+
+    private async Task PasteAsync(FileNode folder)
+    {
+        if (_transferSource is not FileNode source || _isPasting)
+        {
+            return;
+        }
+
+        bool isCut = _transferIsCut;
+        string destination = Path.Combine(folder.FullPath, source.Name);
+        bool committed = false;
+        _isPasting = true;
+        StatusText.Text = isCut ? "Moving file..." : "Copying file...";
+
+        try
+        {
+            await Task.Run(() =>
+                FileTransfer.Execute(source.FullPath, destination, isCut));
+            committed = true;
+
+            if (isCut && _root is not null)
+            {
+                RemoveTransferredNode(_root, source);
+            }
+
+            folder.Children.Add(new FileNode(source.Name, destination, false));
+            folder.IsExpanded = true;
+            StatusText.Text = isCut ? "File moved" : "File copied";
+            ClearTransfer();
+            RenderGraph();
+        }
+        catch (Exception exception) when (committed || exception is
+            IOException or UnauthorizedAccessException or SecurityException or Win32Exception)
+        {
+            StatusText.Text = committed ? "File operation completed; graph update failed" : "Paste failed";
+            string message = committed
+                ? $"The file operation completed at {destination}. Reload the folder to refresh the graph.\n\n{exception.Message}"
+                : exception.Message;
+            MessageBox.Show(this, message, StatusText.Text,
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _isPasting = false;
+            ClearTransfer();
+            foreach (Border card in GraphCanvas.Children.OfType<Border>())
+            {
+                if (ReferenceEquals(card.Tag, source) && card.Child is StackPanel content)
+                {
+                    content.Opacity = 1;
+                }
+            }
+        }
+    }
+
+    private static bool RemoveTransferredNode(FileNode parent, FileNode source)
+    {
+        if (parent.Children.Remove(source))
+        {
+            return true;
+        }
+
+        foreach (FileNode child in parent.Children)
+        {
+            if (child.IsDirectory && RemoveTransferredNode(child, source))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void UpdateTransferPreview(object? sender, EventArgs e)
+    {
+        Point pointer = Mouse.GetPosition(TransferOverlay);
+        bool inside = IsActive && pointer.X >= 0 && pointer.Y >= 0 &&
+            pointer.X < TransferOverlay.ActualWidth &&
+            pointer.Y < TransferOverlay.ActualHeight;
+        TransferPreview.Visibility = inside ? Visibility.Visible : Visibility.Collapsed;
+        Canvas.SetLeft(TransferPreview, Math.Max(0, Math.Min(pointer.X + 16,
+            TransferOverlay.ActualWidth - TransferPreview.ActualWidth)));
+        Canvas.SetTop(TransferPreview, Math.Max(0, Math.Min(pointer.Y + 16,
+            TransferOverlay.ActualHeight - TransferPreview.ActualHeight)));
+    }
+
+    private void Transfer_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || _transferSource is null || _isPasting)
+        {
+            return;
+        }
+
+        if (sender is ContextMenu menu)
+        {
+            menu.IsOpen = false;
+        }
+
+        ClearTransfer();
+        RenderGraph();
+        e.Handled = true;
+    }
+
+    private void ClearTransfer()
+    {
+        CompositionTarget.Rendering -= UpdateTransferPreview;
+        _transferSource = null;
+        TransferPreview.Visibility = Visibility.Collapsed;
+        TransferIcon.Source = null;
+        TransferName.Text = string.Empty;
+    }
+}

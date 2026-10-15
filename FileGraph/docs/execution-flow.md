@@ -134,6 +134,76 @@ flowchart LR
     F -->|Handled failure| G
 ```
 
+## 7. Copy, cut, paste and cancellation
+
+Before this change, right-clicking a node had no action. The existing copy button copied its path as text.
+
+```mermaid
+flowchart LR
+    A["File or folder node"] --> B["Left-click actions"]
+    A --> C["Right-click: no action"]
+    B --> D["Expand folder / open file / open Explorer / copy path"]
+```
+
+The added flow keeps one pending file in `MainWindow.FileTransfer.cs`. File cards expose native Copy/Cut menus and folder cards expose Paste, disabled without a pending file. Selecting Copy or Cut fades the file's content and fills an unscaled, noninteractive pointer preview. Rendering frames position the preview beside the pointer; graph animations do not overwrite the faded content opacity.
+
+```mermaid
+flowchart TD
+    A["Right-click file → Copy or Cut"] --> B["BeginTransfer: remember file and operation"]
+    B --> C["Fade source; show icon/name beside pointer"]
+    C --> D{"Next action"}
+    D -->|"Escape in window or menu"| E["ClearTransfer; restore source; disable Paste"]
+    D -->|"Select another file"| B
+    D -->|"Select another root"| E
+    D -->|"Right-click folder → Paste"| F["PasteAsync: block duplicate paste and closing"]
+    F --> G["Task.Run: FileTransfer.Execute"]
+    G -->|"Committed"| H["Update in-memory tree; expand target; render graph"]
+    G -->|"Failed"| I["Report error"]
+    H -->|"Graph error after commit"| J["Report completed operation and advise reloading"]
+    H --> E
+    I --> E
+    J --> E
+    classDef added fill:#dcfce7,stroke:#16a34a
+    class A,B,C,D,E,F,G,H,I,J added
+```
+
+`FileTransfer.cs` uses `File.Copy` and `File.Move` directly, with overwriting disabled. There are no volume checks or restrictions on cross-volume operations. File reparse points are rejected rather than copied with unintended link semantics.
+
+The copy implementation was simplified to remove staging and cleanup writes:
+
+```mermaid
+flowchart LR
+    subgraph Before
+        A["Create staging directory"] --> B["Copy file into staging"]
+        B --> C["Rename to destination"] --> D["Remove staging directory"]
+        B -->|"Failure"| E["Change attributes if needed; delete staging file/directory"]
+    end
+    subgraph After
+        F["Copy directly to destination; overwrite disabled"]
+    end
+    style F fill:#dcfce7,stroke:#16a34a
+```
+
+Volume checks and the native rename helper were also removed:
+
+```mermaid
+flowchart LR
+    subgraph Before
+        A["Check source and destination volumes"] --> B["Reject different volumes"]
+        A --> C["Copy or native same-volume rename"]
+    end
+    subgraph After
+        D["Validate regular source and distinct paths"] --> E["Copy: File.Copy directly"]
+        D --> F["Cut: File.Move directly"]
+    end
+    style E fill:#dcfce7,stroke:#16a34a
+    style F fill:#dcfce7,stroke:#16a34a
+```
+
+Each operation makes one mutating API call from application code: Copy uses `File.Copy`; Cut uses `File.Move`. There are no application staging files, directory writes, attribute changes or cleanup deletes. Copy is not atomic and may leave a partial destination after failure; the source and existing destination files are protected. Cut uses a same-volume rename or a cross-volume copy-then-delete performed by .NET; cross-volume Cut is not atomic. Escape cancels a pending selection, not an operation already executing.
+
+Run the disposable-file checks with `dotnet run --project FileGraph.Tests/FileGraph.Tests.csproj`. They cover contents, timestamps, read-only attributes, alternate streams, destination conflicts, source locks, denied writes, missing folders, absence of staging artifacts, large-file copies, and WPF menu/cancellation/closing state. Cross-volume rejection tests were removed. These checks do not transfer files between volumes or perform interactive visual inspection.
+
 ## State to keep in mind
 
 | State | Purpose |

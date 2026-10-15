@@ -99,6 +99,11 @@ public partial class MainWindow : Window
 
     private async void SelectFolderButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_isPasting)
+        {
+            return;
+        }
+
         using CommonOpenFileDialog dialog = new CommonOpenFileDialog
         {
             IsFolderPicker = true,
@@ -115,6 +120,7 @@ public partial class MainWindow : Window
 
     private async Task LoadDirectoryAsync(string path)
     {
+        ClearTransfer();
         _scanCancellation?.Cancel();
         CancellationTokenSource cancellation = new CancellationTokenSource();
         _scanCancellation = cancellation;
@@ -586,7 +592,8 @@ public partial class MainWindow : Window
         StackPanel nodeContent = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = _transferIsCut && ReferenceEquals(node, _transferSource) ? 0.45 : 1
         };
         nodeContent.Children.Add(new Image
         {
@@ -660,6 +667,7 @@ public partial class MainWindow : Window
                 }
             };
         }
+        AddTransferMenu(card, node);
         Canvas.SetLeft(card, position.X);
         Canvas.SetTop(card, position.Y);
         GraphCanvas.Children.Add(card);
@@ -927,6 +935,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        ClearTransfer();
         StopGraphAnimation();
         _scanCancellation?.Cancel();
         base.OnClosed(e);
