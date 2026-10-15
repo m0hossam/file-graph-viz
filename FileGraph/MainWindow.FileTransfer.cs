@@ -86,8 +86,25 @@ public partial class MainWindow
 
         try
         {
+            bool overwrite = false;
+            if (File.Exists(destination))
+            {
+                bool? replace = ShowTransferConflict(source.Name);
+                if (replace is null)
+                {
+                    StatusText.Text = "Operation cancelled";
+                    return;
+                }
+
+                overwrite = replace.Value;
+                if (!overwrite)
+                {
+                    destination = FileTransfer.GetAvailableDestination(destination);
+                }
+            }
+
             await Task.Run(() =>
-                FileTransfer.Execute(source.FullPath, destination, isCut));
+                FileTransfer.Execute(source.FullPath, destination, isCut, overwrite));
             committed = true;
 
             if (isCut && _root is not null)
@@ -95,7 +112,9 @@ public partial class MainWindow
                 RemoveTransferredNode(_root, source);
             }
 
-            folder.Children.Add(new FileNode(source.Name, destination, false));
+            folder.Children.RemoveAll(child =>
+                string.Equals(child.FullPath, destination, StringComparison.OrdinalIgnoreCase));
+            folder.Children.Add(new FileNode(Path.GetFileName(destination), destination, false));
             folder.IsExpanded = true;
             StatusText.Text = isCut ? "File moved" : "File copied";
             ClearTransfer();
@@ -123,6 +142,56 @@ public partial class MainWindow
                 }
             }
         }
+    }
+
+    private bool? ShowTransferConflict(string fileName)
+    {
+        Window dialog = new Window
+        {
+            Owner = this,
+            Title = "File already exists",
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false
+        };
+        StackPanel content = new StackPanel { Margin = new Thickness(20) };
+        content.Children.Add(new TextBlock
+        {
+            Text = $"A file named \"{fileName}\" already exists in this folder.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 16)
+        });
+        StackPanel buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        Button cancel = new Button
+        {
+            Content = "Cancel",
+            IsCancel = true,
+            IsDefault = true
+        };
+        Button replace = new Button { Content = "Replace (overwrite)" };
+        Button keepBoth = new Button { Content = "Keep both" };
+        bool overwrite = false;
+        replace.Click += (_, _) =>
+        {
+            overwrite = true;
+            dialog.DialogResult = true;
+        };
+        keepBoth.Click += (_, _) => dialog.DialogResult = true;
+        foreach (Button button in new[] { replace, keepBoth, cancel })
+        {
+            button.Padding = new Thickness(12, 6, 12, 6);
+            button.Margin = new Thickness(4, 0, 0, 0);
+            buttons.Children.Add(button);
+        }
+        content.Children.Add(buttons);
+        dialog.Content = content;
+        return dialog.ShowDialog() == true ? overwrite : null;
     }
 
     private static bool RemoveTransferredNode(FileNode parent, FileNode source)

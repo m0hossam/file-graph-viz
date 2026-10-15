@@ -44,6 +44,34 @@ internal static class Program
             });
             foreach (bool isCut in new[] { false, true })
             {
+                Run($"{(isCut ? "Cut" : "Copy")} replaces an existing destination", () =>
+                {
+                    (string source, string destination) = CreateFiles(testRoot);
+                    File.WriteAllText(destination, "existing work");
+                    FileTransfer.Execute(source, destination, isCut, true);
+                    Assert(File.ReadAllText(destination) == "source contents", "Replacement failed");
+                    Assert(File.Exists(source) == !isCut, "Unexpected source state");
+                });
+                Run($"{(isCut ? "Cut" : "Copy")} keeps both with the next available number", () =>
+                {
+                    (string source, string destination) = CreateFiles(testRoot);
+                    string folder = Path.GetDirectoryName(destination)!;
+                    File.WriteAllText(destination, "existing work");
+                    File.WriteAllText(Path.Combine(folder, "source (1).txt"), "first copy");
+                    Directory.CreateDirectory(Path.Combine(folder, "source (2).txt"));
+                    string numbered = FileTransfer.GetAvailableDestination(destination);
+                    Assert(numbered == Path.Combine(folder, "source (3).txt"), "Wrong copy number");
+                    FileTransfer.Execute(source, numbered, isCut);
+                    Assert(File.ReadAllText(destination) == "existing work", "Original overwritten");
+                    Assert(File.ReadAllText(numbered) == "source contents", "Numbered transfer failed");
+                    Assert(File.Exists(source) == !isCut, "Unexpected source state");
+                });
+                Run($"{(isCut ? "Cut" : "Copy")} refuses replacing its own source", () =>
+                {
+                    (string source, string destination) = CreateFiles(testRoot);
+                    ExpectFailure(() => FileTransfer.Execute(source, source, isCut, true));
+                    Assert(File.ReadAllText(source) == "source contents", "Source changed");
+                });
                 Run($"{(isCut ? "Cut" : "Copy")} refuses an existing destination", () =>
                 {
                     (string source, string destination) = CreateFiles(testRoot);

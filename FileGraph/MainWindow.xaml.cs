@@ -82,9 +82,15 @@ public partial class MainWindow : Window
         [".pdf"] = ("PDF", "pdf.png"),
 
         [".rvt"] = ("Revit", "rvt.png"),
+        [".rte"] = ("Revit", "rvt.png"),
+
         [".rfa"] = ("Revit Family", "rfa.png"),
+        [".rft"] = ("Revit Family", "rfa.png"),
 
         [".dwg"] = ("AutoCAD", "dwg.png"),
+        [".dxf"] = ("AutoCAD", "dwg.png"),
+        [".dwt"] = ("AutoCAD", "dwg.png"),
+        [".dws"] = ("AutoCAD", "dwg.png"),
 
         [".png"] = ("Images", "image.png"),
         [".jpg"] = ("Images", "image.png"),
@@ -719,6 +725,12 @@ public partial class MainWindow : Window
 
     private void OpenFile(string path)
     {
+        string extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (extension is ".rvt" or ".rfa" or ".rte" or ".rft")
+        {
+            return;
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo(path)
