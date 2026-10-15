@@ -357,14 +357,16 @@ public partial class MainWindow : Window
             EmptyDescriptionTextBlock.Text = $"No matching files were found under this folder.";
         }
 
-        if (centerOnNode is not null && positions.TryGetValue(centerOnNode, out NodePosition? centerPosition))
+        if ((!animate || _displayedPositions.Count == 0) &&
+            centerOnNode is not null &&
+            positions.TryGetValue(centerOnNode, out NodePosition? centerPosition))
         {
             CenterOnNode(centerPosition);
         }
 
         if (animate && _displayedPositions.Count > 0)
         {
-            AnimateGraph(positions, previousVisuals);
+            AnimateGraph(positions, previousVisuals, centerOnNode);
         }
         else
         {
@@ -378,7 +380,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AnimateGraph(Dictionary<FileNode, NodePosition> positions, FrameworkElement[] previousVisuals)
+    private void AnimateGraph(
+        Dictionary<FileNode, NodePosition> positions,
+        FrameworkElement[] previousVisuals,
+        FileNode? centerOnNode)
     {
         FrameworkElement[] incomingVisuals = GraphCanvas.Children.Cast<FrameworkElement>().ToArray();
         FrameworkElement[] outgoingVisuals = previousVisuals.Where(visual => visual.Tag switch
@@ -441,10 +446,32 @@ public partial class MainWindow : Window
             }).ToArray();
         Stopwatch stopwatch = Stopwatch.StartNew();
         CubicEase easing = new() { EasingMode = EasingMode.EaseInOut };
+        NodePosition? focusPosition = centerOnNode is null
+            ? null
+            : positions.GetValueOrDefault(centerOnNode);
+        Matrix initialMatrix = _graphTransform.Matrix;
+        Matrix previousMatrix = initialMatrix;
+        bool centerViewport = focusPosition is not null &&
+            GraphViewport.ActualWidth > 0 && GraphViewport.ActualHeight > 0;
         void UpdateFrame()
         {
             double progress = Math.Clamp(stopwatch.Elapsed.TotalMilliseconds / 220, 0, 1);
             double amount = easing.Ease(progress);
+            Matrix matrix = _graphTransform.Matrix;
+            centerViewport = centerViewport && matrix == previousMatrix;
+            if (centerViewport && focusPosition is not null)
+            {
+                double targetX = GraphViewport.ActualWidth / 2
+                    - (focusPosition.X + NodeWidth / 2) * matrix.M11;
+                double targetY = GraphViewport.ActualHeight / 2
+                    - (focusPosition.Y + NodeHeaderHeight / 2) * matrix.M22;
+                matrix.OffsetX = initialMatrix.OffsetX
+                    + (targetX - initialMatrix.OffsetX) * amount;
+                matrix.OffsetY = initialMatrix.OffsetY
+                    + (targetY - initialMatrix.OffsetY) * amount;
+                _graphTransform.Matrix = matrix;
+                previousMatrix = matrix;
+            }
             foreach ((FileNode node, NodePosition target) in targets)
             {
                 NodePosition start = starts[node];
@@ -605,7 +632,7 @@ public partial class MainWindow : Window
                 bool isExpanding = !node.IsExpanded;
                 node.IsExpanded = isExpanding;
 
-                RenderGraph(animate: true);
+                RenderGraph(centerOnNode: node, animate: true);
             };
         }
         else if (!node.IsDirectory)
