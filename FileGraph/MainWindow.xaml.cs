@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using WindowsAPICodePack.Dialogs;
@@ -23,6 +24,9 @@ public partial class MainWindow : Window
 
     private readonly MatrixTransform _graphTransform = new(Matrix.Identity);
     private readonly Dictionary<string, ImageSource> _iconCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<FileNode, NodePosition> _displayedPositions = [];
+    private readonly Dictionary<FileNode, double> _displayedOpacities = [];
+    private EventHandler? _graphAnimation;
     private FileNode? _root;
     private CancellationTokenSource? _scanCancellation;
     private int _scanGeneration;
@@ -269,12 +273,18 @@ public partial class MainWindow : Window
         node.IsExpanded = expand && hasIncludedChild;
     }
 
-    private void RenderGraph(FileNode? centerOnNode = null)
+    private void RenderGraph(FileNode? centerOnNode = null, bool animate = false)
     {
+        StopGraphAnimation();
+        FrameworkElement[] previousVisuals = animate
+            ? GraphCanvas.Children.Cast<FrameworkElement>().ToArray()
+            : [];
         GraphCanvas.Children.Clear();
 
         if (_root is null)
         {
+            _displayedPositions.Clear();
+            _displayedOpacities.Clear();
             GraphCanvas.Width = 1;
             GraphCanvas.Height = 1;
             EmptyTitleTextBlock.Text = "Explore your files";
@@ -312,6 +322,7 @@ public partial class MainWindow : Window
                 double childY = childPosition.Y + NodeHeaderHeight / 2;
                 Polyline line = new Polyline
                 {
+                    Tag = (parent, child),
                     Points = new PointCollection
                     {
                         new(startX, parentY),
@@ -350,6 +361,138 @@ public partial class MainWindow : Window
         {
             CenterOnNode(centerPosition);
         }
+
+        if (animate && _displayedPositions.Count > 0)
+        {
+            AnimateGraph(positions, previousVisuals);
+        }
+        else
+        {
+            _displayedPositions.Clear();
+            _displayedOpacities.Clear();
+            foreach ((FileNode node, NodePosition position) in positions)
+            {
+                _displayedPositions[node] = position;
+                _displayedOpacities[node] = 1;
+            }
+        }
+    }
+
+    private void AnimateGraph(Dictionary<FileNode, NodePosition> positions, FrameworkElement[] previousVisuals)
+    {
+        FrameworkElement[] incomingVisuals = GraphCanvas.Children.Cast<FrameworkElement>().ToArray();
+        FrameworkElement[] outgoingVisuals = previousVisuals.Where(visual => visual.Tag switch
+        {
+            FileNode node => !positions.ContainsKey(node),
+            ValueTuple<FileNode, FileNode> edge => !positions.ContainsKey(edge.Item2),
+            _ => false
+        }).ToArray();
+        foreach (FrameworkElement visual in outgoingVisuals)
+        {
+            visual.IsHitTestVisible = false;
+            if (visual.RenderTransform is TranslateTransform translation)
+            {
+                Canvas.SetLeft(visual, Canvas.GetLeft(visual) + translation.X);
+                Canvas.SetTop(visual, Canvas.GetTop(visual) + translation.Y);
+                visual.RenderTransform = Transform.Identity;
+            }
+            GraphCanvas.Children.Add(visual);
+        }
+
+        Polyline[] edges = incomingVisuals.Concat(outgoingVisuals).OfType<Polyline>().ToArray();
+        Dictionary<FileNode, FileNode> parents = edges.Select(line => ((FileNode Parent, FileNode Child))line.Tag)
+            .Distinct().ToDictionary(edge => edge.Child, edge => edge.Parent);
+        Dictionary<FileNode, NodePosition> starts = new(_displayedPositions);
+        Dictionary<FileNode, double> startOpacities = new(_displayedOpacities);
+        Dictionary<FileNode, NodePosition> targets = new(positions);
+        foreach (FileNode node in starts.Keys.Union(positions.Keys).ToArray())
+        {
+            FileNode ancestor = node;
+            while (!positions.ContainsKey(ancestor) && parents.TryGetValue(ancestor, out FileNode? parent))
+            {
+                ancestor = parent;
+            }
+            if (!targets.ContainsKey(node))
+            {
+                targets[node] = positions.GetValueOrDefault(ancestor, starts[node]);
+            }
+
+            ancestor = node;
+            while (!starts.ContainsKey(ancestor) && parents.TryGetValue(ancestor, out FileNode? parent))
+            {
+                ancestor = parent;
+            }
+            if (!starts.ContainsKey(node))
+            {
+                starts[node] = starts.GetValueOrDefault(ancestor, positions[node]);
+            }
+            startOpacities.TryAdd(node, 0);
+        }
+
+        (FrameworkElement Element, FileNode Node, NodePosition Origin, TranslateTransform Translation)[] visuals = incomingVisuals.Concat(outgoingVisuals)
+            .Where(visual => visual.Tag is FileNode)
+            .Select(visual =>
+            {
+                FileNode node = (FileNode)visual.Tag;
+                NodePosition origin = positions.GetValueOrDefault(node, starts[node]);
+                TranslateTransform translation = new();
+                visual.RenderTransform = translation;
+                return (Element: visual, Node: node, Origin: origin, Translation: translation);
+            }).ToArray();
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        CubicEase easing = new() { EasingMode = EasingMode.EaseInOut };
+        void UpdateFrame()
+        {
+            double progress = Math.Clamp(stopwatch.Elapsed.TotalMilliseconds / 220, 0, 1);
+            double amount = easing.Ease(progress);
+            foreach ((FileNode node, NodePosition target) in targets)
+            {
+                NodePosition start = starts[node];
+                _displayedPositions[node] = new NodePosition(
+                    start.X + (target.X - start.X) * amount,
+                    start.Y + (target.Y - start.Y) * amount);
+                double opacity = positions.ContainsKey(node) ? 1 : 0;
+                _displayedOpacities[node] = startOpacities[node] + (opacity - startOpacities[node]) * amount;
+            }
+            foreach ((FrameworkElement Element, FileNode Node, NodePosition Origin, TranslateTransform Translation) visual in visuals)
+            {
+                NodePosition position = _displayedPositions[visual.Node];
+                visual.Translation.X = position.X - visual.Origin.X;
+                visual.Translation.Y = position.Y - visual.Origin.Y;
+                visual.Element.Opacity = _displayedOpacities[visual.Node];
+            }
+            foreach (Polyline line in edges)
+            {
+                (FileNode parent, FileNode child) = ((FileNode, FileNode))line.Tag;
+                NodePosition parentPosition = _displayedPositions[parent];
+                NodePosition childPosition = _displayedPositions[child];
+                double startX = parentPosition.X + NodeWidth;
+                double middleX = (startX + childPosition.X) / 2;
+                double parentY = parentPosition.Y + NodeHeaderHeight / 2;
+                double childY = childPosition.Y + NodeHeaderHeight / 2;
+                line.Points[0] = new Point(startX, parentY);
+                line.Points[1] = new Point(middleX, parentY);
+                line.Points[2] = new Point(middleX, childY);
+                line.Points[3] = new Point(childPosition.X, childY);
+                line.Opacity = Math.Min(_displayedOpacities[parent], _displayedOpacities[child]);
+            }
+            if (progress >= 1)
+            {
+                StopGraphAnimation();
+                foreach (FrameworkElement visual in outgoingVisuals)
+                {
+                    GraphCanvas.Children.Remove(visual);
+                }
+                foreach (FileNode node in starts.Keys.Where(node => !positions.ContainsKey(node)))
+                {
+                    _displayedPositions.Remove(node);
+                    _displayedOpacities.Remove(node);
+                }
+            }
+        }
+        _graphAnimation = (_, _) => UpdateFrame();
+        CompositionTarget.Rendering += _graphAnimation;
+        UpdateFrame();
     }
 
     private double LayoutNode(FileNode node, int depth, Dictionary<FileNode, NodePosition> positions, ref double nextLeafY)
@@ -391,6 +534,7 @@ public partial class MainWindow : Window
         {
             TextBlock expansionLabel = new TextBlock
             {
+                Tag = node,
                 Text = node.IsExpanded ? "−" : "+",
                 Width = 25,
                 Height = 19,
@@ -438,6 +582,7 @@ public partial class MainWindow : Window
 
         Border card = new Border
         {
+            Tag = node,
             Width = NodeWidth,
             Height = NodeHeaderHeight,
             Padding = new Thickness(10, 6, 10, 6),
@@ -460,7 +605,7 @@ public partial class MainWindow : Window
                 bool isExpanding = !node.IsExpanded;
                 node.IsExpanded = isExpanding;
 
-                RenderGraph(isExpanding ? node : null);
+                RenderGraph(animate: true);
             };
         }
         else if (!node.IsDirectory)
@@ -480,6 +625,7 @@ public partial class MainWindow : Window
 
         Grid actionHost = new Grid
         {
+            Tag = node,
             Width = NodeWidth,
             Height = 27
         };
@@ -544,7 +690,7 @@ public partial class MainWindow : Window
             return GetIcon("folder.png");
         }
 
-        if (_extensionInfo.TryGetValue(node.Extension, out var extensionInfo))
+        if (_extensionInfo.TryGetValue(node.Extension, out (string Label, string Icon) extensionInfo))
         {
             return GetIcon(extensionInfo.Icon);
         }
@@ -740,8 +886,18 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopGraphAnimation();
         _scanCancellation?.Cancel();
         base.OnClosed(e);
+    }
+
+    private void StopGraphAnimation()
+    {
+        if (_graphAnimation is not null)
+        {
+            CompositionTarget.Rendering -= _graphAnimation;
+            _graphAnimation = null;
+        }
     }
 
     private sealed record NodePosition(double X, double Y);
