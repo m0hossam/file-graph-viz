@@ -341,7 +341,7 @@ public partial class MainWindow : Window
 
         foreach (KeyValuePair<FileNode, NodePosition> pair in positions)
         {
-            AddNodeVisual(pair.Key, pair.Value);
+            AddNodeVisual(pair.Key, pair.Value, animate && pair.Key == centerOnNode);
         }
 
         double maximumX = positions.Values.Max(position => position.X + NodeWidth);
@@ -550,7 +550,7 @@ public partial class MainWindow : Window
         return y;
     }
 
-    private void AddNodeVisual(FileNode node, NodePosition position)
+    private void AddNodeVisual(FileNode node, NodePosition position, bool highlight)
     {
         bool canToggleExpansion =
             node.IsDirectory &&
@@ -623,6 +623,19 @@ public partial class MainWindow : Window
             Child = nodeContent,
             Cursor = canToggleExpansion || !node.IsDirectory ? Cursors.Hand : Cursors.Arrow
         };
+        if (highlight)
+        {
+            SolidColorBrush background = new(Colors.White);
+            card.Background = background;
+            background.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation
+            {
+                From = Color.FromRgb(190, 220, 255),
+                To = Colors.White,
+                Duration = TimeSpan.FromMilliseconds(900),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            });
+        }
         if (canToggleExpansion)
         {
             card.MouseLeftButtonUp += (_, e) =>
