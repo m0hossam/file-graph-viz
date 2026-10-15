@@ -198,6 +198,7 @@ public partial class MainWindow : Window
         _root.IsExpanded = true;
 
         RenderGraph();
+        FitToView();
     }
 
     private static HashSet<FileNode> BuildIncludedNodes(FileNode root, HashSet<string> extensionFilter, string search)
