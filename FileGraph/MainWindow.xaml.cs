@@ -36,51 +36,55 @@ public partial class MainWindow : Window
     {
         AllFilesExtension
     };
-    private readonly Dictionary<string, string> _extensionToLabel = new()
+    private readonly Dictionary<string, (string Label, string Icon)> _extensionInfo = new()
     {
-        [".xlsx"] = "XLSX",
-        [".xls"] = "XLSX",
-        [".xlsm"] = "XLSX",
+        [".xlsx"] = ("Excel", "xlsx.png"),
+        [".xls"] = ("Excel", "xlsx.png"),
+        [".xlsm"] = ("Excel", "xlsx.png"),
+        [".xlsb"] = ("Excel", "xlsx.png"),
+        [".xlam"] = ("Excel", "xlsx.png"),
+        [".csv"] = ("Excel", "xlsx.png"),
 
-        [".docx"] = "DOCX",
-        [".doc"] = "DOCX",
+        [".docx"] = ("Word", "docx.png"),
+        [".doc"] = ("Word", "docx.png"),
+        [".docm"] = ("Word", "docx.png"),
+        [".dotx"] = ("Word", "docx.png"),
+        [".dotm"] = ("Word", "docx.png"),
 
-        [".pptx"] = "PPTX",
-        [".ppt"] = "PPTX",
+        [".pptx"] = ("Powerpoint", "pptx.png"),
+        [".ppt"] = ("Powerpoint", "pptx.png"),
+        [".ppsx"] = ("Powerpoint", "pptx.png"),
+        [".pps"] = ("Powerpoint", "pptx.png"),
+        [".potx"] = ("Powerpoint", "pptx.png"),
+        [".pot"] = ("Powerpoint", "pptx.png"),
+        [".pptm"] = ("Powerpoint", "pptx.png"),
+        [".potm"] = ("Powerpoint", "pptx.png"),
 
-        [".pdf"] = "PDF",
+        [".mpp"] = ("Project", "mpp.png"),
+        [".mpt"] = ("Project", "mpp.png"),
 
-        [".rvt"] = "RVT",
-        [".rfa"] = "RFA",
+        ["vsdx"] = ("Visio", "vsdx.png"),
+        ["vsd"] = ("Visio", "vsdx.png"),
+        ["vstx"] = ("Visio", "vsdx.png"),
+        ["vst"] = ("Visio", "vsdx.png"),
+        ["vsdm"] = ("Visio", "vsdx.png"),
+        ["vdx"] = ("Visio", "vsdx.png"),
+        ["vssx"] = ("Visio", "vsdx.png"),
+        ["vss"] = ("Visio", "vsdx.png"),
+        ["vdw"] = ("Visio", "vsdx.png"),
+        ["vsx"] = ("Visio", "vsdx.png"),
+        ["vtx"] = ("Visio", "vsdx.png"),
 
-        [".dwg"] = "DWG",
+        [".pdf"] = ("PDF", "pdf.png"),
 
-        [".png"] = "Images",
-        [".jpg"] = "Images",
-        [".jpeg"] = "Images"
-    };
-    private readonly Dictionary<string, string> _extensionToIcon = new()
-    {
-        [".xlsx"] = "xlsx.png",
-        [".xls"] = "xlsx.png",
-        [".xlsm"] = "xlsx.png",
+        [".rvt"] = ("Revit", "rvt.png"),
+        [".rfa"] = ("Revit Family", "rfa.png"),
 
-        [".docx"] = "docx.png",
-        [".doc"] = "docx.png",
+        [".dwg"] = ("AutoCAD", "dwg.png"),
 
-        //[".pptx"] = "pptx.png",
-        //[".ppt"] = "pptx.png",
-
-        [".pdf"] = "pdf.png",
-
-        [".rvt"] = "rvt.png",
-        [".rfa"] = "rfa.png",
-
-        [".dwg"] = "dwg.png",
-
-        //[".png"] = "image.png",
-        //[".jpg"] = "image.png",
-        //[".jpeg"] = "image.png"
+        [".png"] = ("Images", "image.png"),
+        [".jpg"] = ("Images", "image.png"),
+        [".jpeg"] = ("Images", "image.png")
     };
 
     public MainWindow()
@@ -514,9 +518,9 @@ public partial class MainWindow : Window
             return GetIcon("folder.png");
         }
 
-        if (_extensionToIcon.ContainsKey(node.Extension))
+        if (_extensionInfo.TryGetValue(node.Extension, out var extensionInfo))
         {
-            return GetIcon(_extensionToIcon[node.Extension]);
+            return GetIcon(extensionInfo.Icon);
         }
 
         return GetIcon("file.png");
@@ -680,7 +684,10 @@ public partial class MainWindow : Window
 
     private void FiltersButton_Click(object sender, RoutedEventArgs e)
     {
-        FiltersWindow filtersWindow = new FiltersWindow(AllFilesExtension, _extensionToLabel, _activeFilter)
+        FiltersWindow filtersWindow = new FiltersWindow(
+            AllFilesExtension,
+            _extensionInfo.ToDictionary(x => x.Key, x => x.Value.Label),
+            _activeFilter)
         {
             Owner = this
         };
