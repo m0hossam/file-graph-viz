@@ -166,7 +166,7 @@
                 </Grid.ColumnDefinitions>
 
                 <TextBlock Grid.Column="0"
-                   Text="Hold middle mouse button and drag to pan   ·   Mouse wheel to zoom   ·   Expand folders to explore   ·   Filter by file type"
+                   Text="Hold middle mouse button and drag to pan   ·   Mouse wheel to zoom   ·   Click folders to expand   ·   Double click files to open"
                    FontSize="10.5"
                    Foreground="#7A8698"
                    VerticalAlignment="Center" />

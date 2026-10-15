@@ -449,7 +449,7 @@ public partial class MainWindow : Window
             CornerRadius = new CornerRadius(6),
             ToolTip = node.FullPath,
             Child = nodeContent,
-            Cursor = canToggleExpansion ? Cursors.Hand : Cursors.Arrow
+            Cursor = canToggleExpansion || !node.IsDirectory ? Cursors.Hand : Cursors.Arrow
         };
         if (canToggleExpansion)
         {
@@ -461,6 +461,17 @@ public partial class MainWindow : Window
                 node.IsExpanded = isExpanding;
 
                 RenderGraph(isExpanding ? node : null);
+            };
+        }
+        else if (!node.IsDirectory)
+        {
+            card.MouseLeftButtonDown += (_, e) =>
+            {
+                if (e.ClickCount == 2)
+                {
+                    e.Handled = true;
+                    OpenFile(node.FullPath);
+                }
             };
         }
         Canvas.SetLeft(card, position.X);
@@ -509,6 +520,21 @@ public partial class MainWindow : Window
         Canvas.SetLeft(actionHost, position.X);
         Canvas.SetTop(actionHost, position.Y + NodeHeaderHeight + 4);
         GraphCanvas.Children.Add(actionHost);
+    }
+
+    private void OpenFile(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, exception.Message, "Could not open file", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private ImageSource GetIcon(FileNode node)
