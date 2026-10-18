@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Security;
 using System.Windows;
@@ -104,7 +105,16 @@ public partial class MainWindow
             }
 
             await Task.Run(() =>
-                FileTransfer.Execute(source.FullPath, destination, isCut, overwrite));
+            {
+                FileTransfer.Execute(source.FullPath, destination, isCut, overwrite);
+                try
+                {
+                    LogTransfer(source.FullPath, destination, isCut);
+                }
+                catch
+                {
+                }
+            });
             committed = true;
 
             if (isCut && _root is not null)
@@ -141,6 +151,34 @@ public partial class MainWindow
                     content.Opacity = 1;
                 }
             }
+        }
+    }
+
+    private static void LogTransfer(string source, string destination, bool isCut)
+    {
+        try
+        {
+            string timestamp = DateTime.Now.ToString(
+                "dd-MM-yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            string folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FileGraph");
+            Directory.CreateDirectory(folder);
+
+            string[] fields = [timestamp, isCut ? "Cut" : "Copy", source, destination];
+            string row = string.Join(",", fields.Select(
+                field => $"\"{field.Replace("\"", "\"\"")}\""));
+
+            using FileStream stream = new(
+                Path.Combine(folder, "file_operations.csv"),
+                FileMode.Append,
+                FileAccess.Write,
+                FileShare.None);
+            using StreamWriter writer = new(stream);
+            writer.WriteLine(row);
+        }
+        catch
+        {
         }
     }
 
