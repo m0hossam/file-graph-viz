@@ -42,6 +42,11 @@ public partial class MainWindow
 
         if (node.IsDirectory)
         {
+            MenuItem newFolder = new MenuItem { Header = "New folder" };
+            newFolder.Click += (_, _) => CreateFolder(node);
+            menu.Items.Insert(0, newFolder);
+            menu.Opened += (_, _) => newFolder.IsEnabled = !_isPasting;
+
             MenuItem paste = new MenuItem { Header = "Paste", IsEnabled = false };
             paste.Click += async (_, _) => await PasteAsync(node);
             menu.Items.Add(paste);
@@ -51,6 +56,95 @@ public partial class MainWindow
 
         menu.PreviewKeyDown += Transfer_PreviewKeyDown;
         card.ContextMenu = menu;
+    }
+
+    private void CreateFolder(FileNode parent)
+    {
+        if (_isPasting)
+        {
+            return;
+        }
+
+        Window dialog = new Window
+        {
+            Owner = this,
+            Title = "New folder",
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false
+        };
+        StackPanel content = new StackPanel { Margin = new Thickness(20) };
+        content.Children.Add(new TextBlock { Text = "Folder name:" });
+        TextBox name = new TextBox
+        {
+            Text = "New folder",
+            Margin = new Thickness(0, 8, 0, 16)
+        };
+        content.Children.Add(name);
+        StackPanel buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        Button create = new Button { Content = "Create", IsDefault = true };
+        Button cancel = new Button { Content = "Cancel", IsCancel = true };
+        create.Click += (_, _) =>
+        {
+            string folderName = name.Text;
+            if (string.IsNullOrWhiteSpace(folderName) ||
+                folderName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                folderName.EndsWith('.') || folderName.EndsWith(' '))
+            {
+                MessageBox.Show(dialog, "Enter a valid folder name without a trailing dot or space.",
+                    "Invalid folder name", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            string destination = Path.Combine(parent.FullPath, folderName);
+            try
+            {
+                if (!Directory.Exists(parent.FullPath))
+                {
+                    throw new DirectoryNotFoundException("The parent folder no longer exists.");
+                }
+
+                if (File.Exists(destination) || Directory.Exists(destination))
+                {
+                    throw new IOException("An item with this name already exists.");
+                }
+
+                Directory.CreateDirectory(destination);
+            }
+            catch (Exception exception) when (exception is
+                IOException or UnauthorizedAccessException or SecurityException or ArgumentException)
+            {
+                MessageBox.Show(dialog, exception.Message, "Could not create folder",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            dialog.DialogResult = true;
+            parent.Children.Add(new FileNode(folderName, destination, true));
+            parent.IsExpanded = true;
+            StatusText.Text = "Folder created";
+            RenderGraph();
+        };
+        foreach (Button button in new[] { create, cancel })
+        {
+            button.Padding = new Thickness(12, 6, 12, 6);
+            button.Margin = new Thickness(4, 0, 0, 0);
+            buttons.Children.Add(button);
+        }
+        content.Children.Add(buttons);
+        dialog.Content = content;
+        dialog.Loaded += (_, _) =>
+        {
+            name.Focus();
+            name.SelectAll();
+        };
+        dialog.ShowDialog();
     }
 
     private void BeginTransfer(FileNode source, bool isCut)

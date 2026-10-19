@@ -259,8 +259,8 @@ internal static class Program
             Invoke(window, "AddTransferMenu", fileCard, file);
             Invoke(window, "AddTransferMenu", folderCard, folder);
             Assert(fileCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "Copy", "Cut" }), "Wrong file menu");
-            Assert(folderCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "Copy", "Cut", "Paste" }), "Wrong folder menu");
-            Assert(!((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste initially enabled");
+            Assert(folderCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "New folder…", "Copy", "Cut", "Paste" }), "Wrong folder menu");
+            Assert(!((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Paste initially enabled");
         });
         Run("Selection fills preview and enables Paste; Escape clears both", () =>
         {
@@ -275,7 +275,7 @@ internal static class Program
             sourceCard = graph.Children.OfType<Border>().Single(card => ReferenceEquals(card.Tag, file));
             Assert(((StackPanel)sourceCard.Child).Opacity == 0.45, "Redraw lost source shading");
             folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-            Assert(((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste disabled while selected");
+            Assert(((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Paste disabled while selected");
             using System.Windows.Interop.HwndSource keyboardSource = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters());
             KeyEventArgs escape = new KeyEventArgs(Keyboard.PrimaryDevice, keyboardSource, Environment.TickCount, Key.Escape)
             {
@@ -284,7 +284,7 @@ internal static class Program
             Invoke(window, "Transfer_PreviewKeyDown", folderCard.ContextMenu, escape);
             folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
             Assert(escape.Handled && name.Text.Length == 0 && icon.Source is null, "Escape did not clear selection");
-            Assert(!((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste remains enabled");
+            Assert(!((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Paste remains enabled");
             sourceCard = graph.Children.OfType<Border>().Single(card => ReferenceEquals(card.Tag, file));
             Assert(((StackPanel)sourceCard.Child).Opacity == 1, "Escape did not restore source");
         });
@@ -298,7 +298,7 @@ internal static class Program
             Assert(copiedChildren.Count == 1, "Copy missing from graph");
             Assert(((TextBlock)window.FindName("TransferName")).Text.Length == 0, "Preview not cleared");
             folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-            Assert(!((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste remains enabled after copy");
+            Assert(!((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Paste remains enabled after copy");
         });
         Run("Cut paste removes the source node and adds the destination node", () =>
         {
