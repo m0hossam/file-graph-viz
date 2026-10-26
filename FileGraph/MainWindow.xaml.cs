@@ -610,6 +610,23 @@ public partial class MainWindow : Window
 
             GraphCanvas.Children.Add(expansionLabel);
         }
+        else if (node is ParentNavigationNode)
+        {
+            TextBlock navigationLabel = new TextBlock
+            {
+                Tag = node,
+                Text = "Double-click to go back",
+                Width = NodeWidth,
+                Height = 19,
+                TextAlignment = TextAlignment.Center,
+                FontSize = 12,
+                Foreground = Brushes.Gray,
+                IsHitTestVisible = false
+            };
+            Canvas.SetLeft(navigationLabel, position.X);
+            Canvas.SetTop(navigationLabel, position.Y - 22);
+            GraphCanvas.Children.Add(navigationLabel);
+        }
 
         StackPanel nodeContent = new StackPanel
         {

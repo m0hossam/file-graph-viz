@@ -262,6 +262,29 @@ internal static class Program
             Assert(folderCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "New folder", "Copy", "Cut", "Paste" }), "Wrong folder menu");
             Assert(!((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Paste initially enabled");
         });
+        Run("Root menu contains only New folder and Paste", () =>
+        {
+            Border rootCard = new Border();
+            Invoke(window, "AddTransferMenu", rootCard, root);
+            Assert(rootCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header)
+                .SequenceEqual(new[] { "New folder", "Paste" }), "Wrong root menu");
+        });
+        foreach (bool isCut in new[] { false, true })
+        {
+            Run($"Folder {(isCut ? "cut" : "copy")} cannot paste into itself", () =>
+            {
+                string folderPath = Path.GetDirectoryName(destination)!;
+                object sameFolder = Activator.CreateInstance(nodeType, "destination",
+                    folderPath.ToUpperInvariant() + Path.DirectorySeparatorChar, true, false)!;
+                Invoke(window, "BeginTransfer", folder, isCut);
+                folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+                Assert(!((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Self-paste enabled");
+                CompletePaste(window, sameFolder);
+                Assert(!Directory.Exists(Path.Combine(folderPath, "destination")), "Folder pasted into itself");
+                Assert(((TextBlock)window.FindName("TransferName")).Text == "destination", "Selection changed");
+                Invoke(window, "ClearTransfer");
+            });
+        }
         Run("Selection fills preview and enables Paste; Escape clears both", () =>
         {
             Invoke(window, "BeginTransfer", file, true);

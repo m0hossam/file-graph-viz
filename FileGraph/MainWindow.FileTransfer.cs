@@ -28,17 +28,20 @@ public partial class MainWindow
     private void AddTransferMenu(Border card, FileNode node)
     {
         ContextMenu menu = new ContextMenu();
-        MenuItem copy = new MenuItem { Header = "Copy" };
-        MenuItem cut = new MenuItem { Header = "Cut" };
-        copy.Click += (_, _) => BeginTransfer(node, false);
-        cut.Click += (_, _) => BeginTransfer(node, true);
-        menu.Items.Add(copy);
-        menu.Items.Add(cut);
-        menu.Opened += (_, _) =>
+        if (!ReferenceEquals(node, _root))
         {
-            copy.IsEnabled = !_isPasting;
-            cut.IsEnabled = !_isPasting;
-        };
+            MenuItem copy = new MenuItem { Header = "Copy" };
+            MenuItem cut = new MenuItem { Header = "Cut" };
+            copy.Click += (_, _) => BeginTransfer(node, false);
+            cut.Click += (_, _) => BeginTransfer(node, true);
+            menu.Items.Add(copy);
+            menu.Items.Add(cut);
+            menu.Opened += (_, _) =>
+            {
+                copy.IsEnabled = !_isPasting;
+                cut.IsEnabled = !_isPasting;
+            };
+        }
 
         if (node.IsDirectory)
         {
@@ -51,7 +54,7 @@ public partial class MainWindow
             paste.Click += async (_, _) => await PasteAsync(node);
             menu.Items.Add(paste);
             menu.Opened += (_, _) =>
-                paste.IsEnabled = _transferSource is not null && !_isPasting;
+                paste.IsEnabled = CanPaste(node);
         }
 
         menu.PreviewKeyDown += Transfer_PreviewKeyDown;
@@ -166,7 +169,7 @@ public partial class MainWindow
 
     private async Task PasteAsync(FileNode folder)
     {
-        if (_transferSource is not FileNode source || _isPasting)
+        if (!CanPaste(folder) || _transferSource is not FileNode source)
         {
             return;
         }
@@ -260,6 +263,15 @@ public partial class MainWindow
                 }
             }
         }
+    }
+
+    private bool CanPaste(FileNode folder)
+    {
+        return _transferSource is FileNode source && !_isPasting &&
+            (!source.IsDirectory || !string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.FullPath)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder.FullPath)),
+                StringComparison.OrdinalIgnoreCase));
     }
 
     private static void LogTransfer(string source, string destination, bool isCut)
