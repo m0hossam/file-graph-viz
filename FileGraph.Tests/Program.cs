@@ -259,7 +259,7 @@ internal static class Program
             Invoke(window, "AddTransferMenu", fileCard, file);
             Invoke(window, "AddTransferMenu", folderCard, folder);
             Assert(fileCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "Copy", "Cut" }), "Wrong file menu");
-            Assert(folderCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "New folder…", "Copy", "Cut", "Paste" }), "Wrong folder menu");
+            Assert(folderCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "New folder", "Copy", "Cut", "Paste" }), "Wrong folder menu");
             Assert(!((MenuItem)folderCard.ContextMenu.Items[3]).IsEnabled, "Paste initially enabled");
         });
         Run("Selection fills preview and enables Paste; Escape clears both", () =>

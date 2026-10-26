@@ -2,7 +2,7 @@ using System.IO;
 
 namespace FileGraph;
 
-internal sealed class FileNode
+internal class FileNode
 {
     public FileNode(string name, string fullPath, bool isDirectory, bool isReparsePoint = false)
     {
@@ -20,4 +20,9 @@ internal sealed class FileNode
     public bool IsReparsePoint { get; }
     public bool IsExpanded { get; set; }
     public List<FileNode> Children { get; } = [];
+}
+
+internal sealed class ParentNavigationNode(string name, string fullPath)
+    : FileNode(name, fullPath, true)
+{
 }

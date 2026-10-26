@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<FileNode, double> _displayedOpacities = [];
     private EventHandler? _graphAnimation;
     private FileNode? _root;
+    private ParentNavigationNode? _parentNode;
     private CancellationTokenSource? _scanCancellation;
     private int _scanGeneration;
     private bool _isPanning;
@@ -133,6 +134,7 @@ public partial class MainWindow : Window
         int generation = ++_scanGeneration;
 
         _root = null;
+        _parentNode = null;
         PathText.Text = path;
         StatusText.Text = "Scanning directory...";
         EmptyStatePanel.Visibility = Visibility.Visible;
@@ -155,6 +157,10 @@ public partial class MainWindow : Window
             }
 
             _root = result.Root;
+            DirectoryInfo? parentDirectory = Directory.GetParent(_root.FullPath);
+            _parentNode = parentDirectory is null
+                ? null
+                : new ParentNavigationNode(parentDirectory.Name, parentDirectory.FullName);
             _root.IsExpanded = true;
             ApplyFilterAndRender();
             StatusText.Text = result.ErrorCount == 0
@@ -311,17 +317,26 @@ public partial class MainWindow : Window
         Dictionary<FileNode, NodePosition> positions = new Dictionary<FileNode, NodePosition>();
         double nextLeafY = GraphMargin;
         LayoutNode(_root, 0, positions, ref nextLeafY);
+        if (_parentNode is not null)
+        {
+            positions[_parentNode] = new NodePosition(
+                positions[_root].X - HorizontalStep, positions[_root].Y);
+        }
 
         foreach (KeyValuePair<FileNode, NodePosition> pair in positions)
         {
             FileNode parent = pair.Key;
             NodePosition parentPosition = pair.Value;
-            if (!parent.IsDirectory || !parent.IsExpanded)
+            if (!parent.IsDirectory ||
+                (!parent.IsExpanded && parent is not ParentNavigationNode))
             {
                 continue;
             }
 
-            foreach (FileNode child in parent.Children)
+            IEnumerable<FileNode> children = parent is ParentNavigationNode
+                ? [_root]
+                : parent.Children;
+            foreach (FileNode child in children)
             {
                 if (!positions.TryGetValue(child, out NodePosition? childPosition))
                 {
@@ -566,6 +581,7 @@ public partial class MainWindow : Window
     private void AddNodeVisual(FileNode node, NodePosition position, bool highlight)
     {
         bool canToggleExpansion =
+            node is not ParentNavigationNode &&
             node.IsDirectory &&
             node.Children.Any(_includedNodes.Contains) &&
             !node.IsReparsePoint;
@@ -599,7 +615,8 @@ public partial class MainWindow : Window
         {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Opacity = _transferIsCut && ReferenceEquals(node, _transferSource) ? 0.45 : 1
+            Opacity = node is ParentNavigationNode ||
+                (_transferIsCut && ReferenceEquals(node, _transferSource)) ? 0.45 : 1
         };
         nodeContent.Children.Add(new Image
         {
@@ -635,7 +652,9 @@ public partial class MainWindow : Window
             CornerRadius = new CornerRadius(6),
             ToolTip = node.FullPath,
             Child = nodeContent,
-            Cursor = canToggleExpansion || !node.IsDirectory ? Cursors.Hand : Cursors.Arrow
+            Cursor = node is ParentNavigationNode || canToggleExpansion || !node.IsDirectory
+                ? Cursors.Hand
+                : Cursors.Arrow
         };
         if (highlight)
         {
@@ -650,7 +669,21 @@ public partial class MainWindow : Window
                 FillBehavior = FillBehavior.Stop
             });
         }
-        if (canToggleExpansion)
+        if (node is ParentNavigationNode)
+        {
+            card.MouseLeftButtonDown += async (_, e) =>
+            {
+                if (e.ClickCount == 2)
+                {
+                    e.Handled = true;
+                    if (!_isPasting)
+                    {
+                        await LoadDirectoryAsync(node.FullPath);
+                    }
+                }
+            };
+        }
+        else if (canToggleExpansion)
         {
             card.MouseLeftButtonUp += (_, e) =>
             {
@@ -673,7 +706,10 @@ public partial class MainWindow : Window
                 }
             };
         }
-        AddTransferMenu(card, node);
+        if (node is not ParentNavigationNode)
+        {
+            AddTransferMenu(card, node);
+        }
         Canvas.SetLeft(card, position.X);
         Canvas.SetTop(card, position.Y);
         GraphCanvas.Children.Add(card);
@@ -687,7 +723,8 @@ public partial class MainWindow : Window
         StackPanel actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Opacity = node is ParentNavigationNode ? 0.45 : 1
         };
         actionHost.Children.Add(actions);
         Button openButton = new Button
