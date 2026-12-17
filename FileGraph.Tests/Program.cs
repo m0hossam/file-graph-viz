@@ -141,6 +141,7 @@ internal static class Program
                 Assert(File.ReadAllBytes(destination).AsSpan().SequenceEqual(contents), "Copy differs");
                 AssertNoStaging(destination);
             });
+            TestDirectoryTransfers(testRoot);
             TestWindowState(testRoot);
             Console.WriteLine("All checks passed.");
             return 0;
@@ -165,6 +166,78 @@ internal static class Program
         }
     }
 
+    private static void TestDirectoryTransfers(string testRoot)
+    {
+        foreach (bool isCut in new[] { false, true })
+        {
+            Run($"Folder {(isCut ? "cut" : "copy")} transfers nested and empty folders", () =>
+            {
+                (string sourceFile, string destinationFile) = CreateFiles(testRoot);
+                string source = Path.GetDirectoryName(sourceFile)!;
+                string destination = Path.Combine(testRoot, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(Path.Combine(source, "empty"));
+                File.WriteAllText(Path.Combine(source, "destination", "nested.txt"), "nested contents");
+                FileTransfer.Execute(source, destination, isCut);
+                Assert(Directory.Exists(source) == !isCut, "Unexpected source folder state");
+                Assert(File.ReadAllText(Path.Combine(destination, "source.txt")) == "source contents", "File differs");
+                Assert(File.ReadAllText(Path.Combine(destination, "destination", "nested.txt")) == "nested contents", "Nested file differs");
+                Assert(Directory.Exists(Path.Combine(destination, "empty")), "Empty folder missing");
+            });
+            Run($"Folder {(isCut ? "cut" : "copy")} merges only when overwrite is selected", () =>
+            {
+                (string sourceFile, string destinationFile) = CreateFiles(testRoot);
+                string source = Path.GetDirectoryName(sourceFile)!;
+                string destination = Directory.CreateDirectory(Path.Combine(testRoot, Guid.NewGuid().ToString("N"))).FullName;
+                File.WriteAllText(Path.Combine(destination, "source.txt"), "existing contents");
+                File.WriteAllText(Path.Combine(destination, "keep.txt"), "keep contents");
+                ExpectFailure(() => FileTransfer.Execute(source, destination, isCut));
+                Assert(File.ReadAllText(Path.Combine(destination, "source.txt")) == "existing contents", "Conflict changed destination");
+                FileTransfer.Execute(source, destination, isCut, true);
+                Assert(File.ReadAllText(Path.Combine(destination, "source.txt")) == "source contents", "Replacement failed");
+                Assert(File.ReadAllText(Path.Combine(destination, "keep.txt")) == "keep contents", "Unrelated file lost");
+                Assert(Directory.Exists(source) == !isCut, "Unexpected source folder state");
+            });
+            Run($"Folder {(isCut ? "cut" : "copy")} rejects overlapping paths and invalid destinations", () =>
+            {
+                (string sourceFile, string destinationFile) = CreateFiles(testRoot);
+                string source = Path.GetDirectoryName(sourceFile)!;
+                ExpectFailure(() => FileTransfer.Execute(source, source + Path.DirectorySeparatorChar, isCut, true));
+                ExpectFailure(() => FileTransfer.Execute(source, Path.Combine(source, "child"), isCut, true));
+                ExpectFailure(() => FileTransfer.Execute(source, testRoot, isCut, true));
+                ExpectFailure(() => FileTransfer.Execute(source, Path.Combine(testRoot, Guid.NewGuid().ToString("N"), "missing"), isCut));
+                string occupied = Path.Combine(testRoot, Guid.NewGuid().ToString("N"));
+                File.WriteAllText(occupied, "existing file");
+                ExpectFailure(() => FileTransfer.Execute(source, occupied, isCut, true));
+                Assert(File.ReadAllText(sourceFile) == "source contents", "Source changed");
+                Assert(File.ReadAllText(occupied) == "existing file", "Destination file changed");
+                Assert(!Directory.Exists(Path.Combine(source, "child")), "Descendant destination created");
+            });
+            Run($"Folder {(isCut ? "cut" : "copy")} preserves a locked source after failure", () =>
+            {
+                (string sourceFile, string destinationFile) = CreateFiles(testRoot);
+                string source = Path.GetDirectoryName(sourceFile)!;
+                string destination = Path.Combine(testRoot, Guid.NewGuid().ToString("N"));
+                using (FileStream locked = new FileStream(sourceFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    ExpectFailure(() => FileTransfer.Execute(source, destination, isCut));
+                }
+                Assert(File.ReadAllText(sourceFile) == "source contents", "Locked source lost");
+                Assert(!File.Exists(Path.Combine(destination, "source.txt")), "Locked file transferred");
+            });
+        }
+        Run("Folder Keep both numbers the complete dotted name", () =>
+        {
+            string destination = Directory.CreateDirectory(Path.Combine(testRoot, "folder.name")).FullName;
+            Directory.CreateDirectory(destination + " (1)");
+            File.WriteAllText(destination + " (2)", "occupied");
+            string numbered = FileTransfer.GetAvailableDestination(destination, true);
+            Assert(numbered == destination + " (3)", "Wrong folder copy name");
+            (string sourceFile, string destinationFile) = CreateFiles(testRoot);
+            FileTransfer.Execute(Path.GetDirectoryName(sourceFile)!, numbered, false);
+            Assert(File.ReadAllText(Path.Combine(numbered, "source.txt")) == "source contents", "Numbered folder copy failed");
+        });
+    }
+
     private static void TestWindowState(string testRoot)
     {
         Application application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -181,12 +254,13 @@ internal static class Program
         typeof(MainWindow).GetField("_root", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, root);
         Border fileCard = new Border();
         Border folderCard = new Border();
-        Run("File menus contain Copy/Cut; folder Paste starts disabled", () =>
+        Run("File and folder menus contain Copy/Cut; folder Paste starts disabled", () =>
         {
             Invoke(window, "AddTransferMenu", fileCard, file);
             Invoke(window, "AddTransferMenu", folderCard, folder);
             Assert(fileCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "Copy", "Cut" }), "Wrong file menu");
-            Assert(!((MenuItem)folderCard.ContextMenu.Items[0]).IsEnabled, "Paste initially enabled");
+            Assert(folderCard.ContextMenu.Items.Cast<MenuItem>().Select(item => item.Header).SequenceEqual(new[] { "Copy", "Cut", "Paste" }), "Wrong folder menu");
+            Assert(!((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste initially enabled");
         });
         Run("Selection fills preview and enables Paste; Escape clears both", () =>
         {
@@ -201,7 +275,7 @@ internal static class Program
             sourceCard = graph.Children.OfType<Border>().Single(card => ReferenceEquals(card.Tag, file));
             Assert(((StackPanel)sourceCard.Child).Opacity == 0.45, "Redraw lost source shading");
             folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-            Assert(((MenuItem)folderCard.ContextMenu.Items[0]).IsEnabled, "Paste disabled while selected");
+            Assert(((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste disabled while selected");
             using System.Windows.Interop.HwndSource keyboardSource = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters());
             KeyEventArgs escape = new KeyEventArgs(Keyboard.PrimaryDevice, keyboardSource, Environment.TickCount, Key.Escape)
             {
@@ -210,7 +284,7 @@ internal static class Program
             Invoke(window, "Transfer_PreviewKeyDown", folderCard.ContextMenu, escape);
             folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
             Assert(escape.Handled && name.Text.Length == 0 && icon.Source is null, "Escape did not clear selection");
-            Assert(!((MenuItem)folderCard.ContextMenu.Items[0]).IsEnabled, "Paste remains enabled");
+            Assert(!((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste remains enabled");
             sourceCard = graph.Children.OfType<Border>().Single(card => ReferenceEquals(card.Tag, file));
             Assert(((StackPanel)sourceCard.Child).Opacity == 1, "Escape did not restore source");
         });
@@ -224,7 +298,7 @@ internal static class Program
             Assert(copiedChildren.Count == 1, "Copy missing from graph");
             Assert(((TextBlock)window.FindName("TransferName")).Text.Length == 0, "Preview not cleared");
             folderCard.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-            Assert(!((MenuItem)folderCard.ContextMenu.Items[0]).IsEnabled, "Paste remains enabled after copy");
+            Assert(!((MenuItem)folderCard.ContextMenu.Items[2]).IsEnabled, "Paste remains enabled after copy");
         });
         Run("Cut paste removes the source node and adds the destination node", () =>
         {
@@ -239,6 +313,34 @@ internal static class Program
             Assert(((System.Collections.IList)nodeType.GetProperty("Children")!.GetValue(target)!).Count == 1, "Destination node missing");
             Assert(((TextBlock)window.FindName("TransferName")).Text.Length == 0, "Preview not cleared");
         });
+        foreach (bool isCut in new[] { false, true })
+        {
+            Run($"Folder {(isCut ? "cut" : "copy")} updates nested graph paths and clears selection", () =>
+            {
+                string sourceFolder = Directory.CreateDirectory(Path.Combine(testRoot, Guid.NewGuid().ToString("N"))).FullName;
+                string nested = Directory.CreateDirectory(Path.Combine(sourceFolder, "nested")).FullName;
+                File.WriteAllText(Path.Combine(nested, "child.txt"), "child contents");
+                string targetPath = Directory.CreateDirectory(Path.Combine(testRoot, Guid.NewGuid().ToString("N"))).FullName;
+                object sourceNode = Activator.CreateInstance(nodeType, Path.GetFileName(sourceFolder), sourceFolder, true, false)!;
+                object targetNode = Activator.CreateInstance(nodeType, Path.GetFileName(targetPath), targetPath, true, false)!;
+                children.Add(sourceNode);
+                children.Add(targetNode);
+                Invoke(window, "BeginTransfer", sourceNode, isCut);
+                Assert(((TextBlock)window.FindName("TransferName")).Text == Path.GetFileName(sourceFolder), "Folder preview missing");
+                CompletePaste(window, targetNode);
+                System.Collections.IList transferredChildren = (System.Collections.IList)nodeType.GetProperty("Children")!.GetValue(targetNode)!;
+                object transferred = transferredChildren[0]!;
+                Assert((bool)nodeType.GetProperty("IsDirectory")!.GetValue(transferred)!, "Folder became a file node");
+                string transferredPath = Path.Combine(targetPath, Path.GetFileName(sourceFolder));
+                Assert((string)nodeType.GetProperty("FullPath")!.GetValue(transferred)! == transferredPath, "Wrong folder path");
+                System.Collections.IList nestedNodes = (System.Collections.IList)nodeType.GetProperty("Children")!.GetValue(transferred)!;
+                System.Collections.IList files = (System.Collections.IList)nodeType.GetProperty("Children")!.GetValue(nestedNodes[0])!;
+                Assert((string)nodeType.GetProperty("FullPath")!.GetValue(files[0])! == Path.Combine(transferredPath, "nested", "child.txt"), "Wrong descendant path");
+                Assert(children.Contains(sourceNode) == !isCut, "Unexpected source node state");
+                Assert(Directory.Exists(sourceFolder) == !isCut, "Unexpected source folder state");
+                Assert(((TextBlock)window.FindName("TransferName")).Text.Length == 0, "Folder preview not cleared");
+            });
+        }
         Run("Paste in progress blocks closing and replacing the selection", () =>
         {
             FieldInfo busy = typeof(MainWindow).GetField("_isPasting", BindingFlags.NonPublic | BindingFlags.Instance)!;

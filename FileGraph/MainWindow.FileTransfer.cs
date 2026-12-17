@@ -21,13 +21,25 @@ public partial class MainWindow
         if (_isPasting)
         {
             e.Cancel = true;
-            StatusText.Text = "Wait for the file operation to finish before closing.";
+            StatusText.Text = "Wait for the transfer to finish before closing.";
         }
     }
 
     private void AddTransferMenu(Border card, FileNode node)
     {
         ContextMenu menu = new ContextMenu();
+        MenuItem copy = new MenuItem { Header = "Copy" };
+        MenuItem cut = new MenuItem { Header = "Cut" };
+        copy.Click += (_, _) => BeginTransfer(node, false);
+        cut.Click += (_, _) => BeginTransfer(node, true);
+        menu.Items.Add(copy);
+        menu.Items.Add(cut);
+        menu.Opened += (_, _) =>
+        {
+            copy.IsEnabled = !_isPasting;
+            cut.IsEnabled = !_isPasting;
+        };
+
         if (node.IsDirectory)
         {
             MenuItem paste = new MenuItem { Header = "Paste", IsEnabled = false };
@@ -35,20 +47,6 @@ public partial class MainWindow
             menu.Items.Add(paste);
             menu.Opened += (_, _) =>
                 paste.IsEnabled = _transferSource is not null && !_isPasting;
-        }
-        else
-        {
-            MenuItem copy = new MenuItem { Header = "Copy" };
-            MenuItem cut = new MenuItem { Header = "Cut" };
-            copy.Click += (_, _) => BeginTransfer(node, false);
-            cut.Click += (_, _) => BeginTransfer(node, true);
-            menu.Items.Add(copy);
-            menu.Items.Add(cut);
-            menu.Opened += (_, _) =>
-            {
-                copy.IsEnabled = !_isPasting;
-                cut.IsEnabled = !_isPasting;
-            };
         }
 
         menu.PreviewKeyDown += Transfer_PreviewKeyDown;
@@ -83,12 +81,13 @@ public partial class MainWindow
         string destination = Path.Combine(folder.FullPath, source.Name);
         bool committed = false;
         _isPasting = true;
-        StatusText.Text = isCut ? "Moving file..." : "Copying file...";
+        string itemType = source.IsDirectory ? "folder" : "file";
+        StatusText.Text = isCut ? $"Moving {itemType}..." : $"Copying {itemType}...";
 
         try
         {
             bool overwrite = false;
-            if (File.Exists(destination))
+            if (File.Exists(destination) || Directory.Exists(destination))
             {
                 bool? replace = ShowTransferConflict(source.Name);
                 if (replace is null)
@@ -100,13 +99,15 @@ public partial class MainWindow
                 overwrite = replace.Value;
                 if (!overwrite)
                 {
-                    destination = FileTransfer.GetAvailableDestination(destination);
+                    destination = FileTransfer.GetAvailableDestination(destination, source.IsDirectory);
                 }
             }
 
             await Task.Run(() =>
             {
                 FileTransfer.Execute(source.FullPath, destination, isCut, overwrite);
+
+                #if !DEBUG
                 try
                 {
                     LogTransfer(source.FullPath, destination, isCut);
@@ -114,8 +115,15 @@ public partial class MainWindow
                 catch
                 {
                 }
+                #endif
             });
             committed = true;
+
+            ScanResult? scan = source.IsDirectory
+                ? await Task.Run(() => DirectoryScanner.Scan(destination, null, CancellationToken.None))
+                : null;
+            FileNode transferred = scan?.Root
+                ?? new FileNode(Path.GetFileName(destination), destination, false);
 
             if (isCut && _root is not null)
             {
@@ -124,19 +132,25 @@ public partial class MainWindow
 
             folder.Children.RemoveAll(child =>
                 string.Equals(child.FullPath, destination, StringComparison.OrdinalIgnoreCase));
-            folder.Children.Add(new FileNode(Path.GetFileName(destination), destination, false));
+            folder.Children.Add(transferred);
             folder.IsExpanded = true;
-            StatusText.Text = isCut ? "File moved" : "File copied";
+            StatusText.Text = isCut ? $"{itemType} moved" : $"{itemType} copied";
+            if (scan is not null && scan.ErrorCount > 0)
+            {
+                StatusText.Text += $" · {scan.ErrorCount:N0} graph scan errors";
+            }
             ClearTransfer();
             RenderGraph();
         }
         catch (Exception exception) when (committed || exception is
             IOException or UnauthorizedAccessException or SecurityException or Win32Exception)
         {
-            StatusText.Text = committed ? "File operation completed; graph update failed" : "Paste failed";
+            StatusText.Text = committed ? "Transfer completed; graph update failed" : "Paste failed";
             string message = committed
-                ? $"The file operation completed at {destination}. Reload the folder to refresh the graph.\n\n{exception.Message}"
-                : exception.Message;
+                ? $"The transfer completed at {destination}. Reload the folder to refresh the graph.\n\n{exception.Message}"
+                : source.IsDirectory
+                    ? $"The folder transfer failed. Some items may already have transferred. Reload the folder to refresh the graph.\n\n{exception.Message}"
+                    : exception.Message;
             MessageBox.Show(this, message, StatusText.Text,
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -187,7 +201,7 @@ public partial class MainWindow
         Window dialog = new Window
         {
             Owner = this,
-            Title = "File already exists",
+            Title = "Item already exists",
             Width = 460,
             SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize,
@@ -197,7 +211,8 @@ public partial class MainWindow
         StackPanel content = new StackPanel { Margin = new Thickness(20) };
         content.Children.Add(new TextBlock
         {
-            Text = $"A file named \"{fileName}\" already exists in this folder.",
+            Text = $"An item named \"{fileName}\" already exists in this folder. " +
+                "Replace merges folder contents and overwrites matching files.",
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 16)
         });
